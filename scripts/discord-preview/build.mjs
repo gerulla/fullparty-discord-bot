@@ -145,6 +145,24 @@ for (const type of [...types, "future.example_event"]) {
   };
   if (type !== "runs.completed") delete payload.completion;
   if (type === "runs.cancelled") delete params.reason;
+  if (type === "runs.starting_soon") {
+    payload.party_leads = [
+      {
+        user_id: 42,
+        discord_user_id: "234567890123456789",
+        character_id: 105,
+        character_name: "Alice Example",
+        character_world: "Twintania",
+      },
+    ];
+    payload.run_host = {
+      user_id: 17,
+      discord_user_id: "345678901234567890",
+      character_id: 88,
+      character_name: "Bob Example",
+      character_world: "Ragnarok",
+    };
+  }
   if (type === "runs.starting_now") {
     params.starts_at = sampleNow;
     payload.starts_at = sampleNow;

@@ -14,6 +14,7 @@ import { getDesignationDisplayName } from "./formatters/assignments.js";
 import { getAssignmentExtraFields } from "./formatters/roster.js";
 import { getRunCompletionDetails } from "./formatters/completion.js";
 import { getPartyFinderDetails } from "./formatters/partyFinder.js";
+import { getRunContacts } from "./formatters/runContacts.js";
 import {
   getDisplayStringValue,
   getLocalizedLabel,
@@ -367,13 +368,27 @@ function runMessage(context: Context): APIMessageTopLevelComponent[] {
       break;
     default: {
       const relative = context.startsAt?.replace(/:F>$/u, ":R>");
-      components.push(
-        container(16096779, [
+      const body: APIComponentInContainer[] = [
+        text(
+          `### Run Starting soon\nThe Run is starting ${relative ?? "soon"}, make sure to prepare and join the group on time.`,
+        ),
+      ];
+      const { partyLeads, runHost } = getRunContacts(context.data, context.payload);
+      if (partyLeads)
+        body.push(
+          { type: ComponentType.Separator, divider: true, spacing: 1 },
           text(
-            `### Run Starting soon\nThe Run is starting ${relative ?? "soon"}, make sure to prepare and join the group on time.`,
+            `### You can reach out to your Party Leads for any questions ahead of the run\n${partyLeads}`,
           ),
-        ]),
-      );
+        );
+      if (runHost)
+        body.push(
+          { type: ComponentType.Separator, divider: true, spacing: 1 },
+          text(
+            `### ${partyLeads ? "Or you" : "You"} can reach out to the host directly\n${runHost}`,
+          ),
+        );
+      components.push(container(16096779, body));
     }
   }
   appendLinks(components, [
@@ -453,7 +468,9 @@ function runHeader(
       type: ComponentType.MediaGallery,
       items: [{ media: { url: context.banner } }],
     });
-  const lines = [`## ${plain(context.title)}`, hostLine(context)];
+  // Starting-soon reminders reserve space for complete contact lines and mentions.
+  const labelLimit = context.data.notification.type === "runs.starting_soon" ? 240 : 800;
+  const lines = [`## ${plain(context.title, labelLimit)}`, hostLine(context, labelLimit)];
   if (context.startsAt)
     lines.push(
       `${application ? "\n" : ""}${withClock ? ":fpclock: " : ""}**Scheduled Start:** ${context.startsAt}`,
@@ -462,8 +479,8 @@ function runHeader(
   return components;
 }
 
-function hostLine(context: Context): string | undefined {
-  return context.host ? `-# Hosted By: ${plain(context.host)}` : undefined;
+function hostLine(context: Context, limit = 800): string | undefined {
+  return context.host ? `-# Hosted By: ${plain(context.host, limit)}` : undefined;
 }
 
 function characterName(context: Context): string | undefined {

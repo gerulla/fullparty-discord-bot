@@ -1,0 +1,185 @@
+{
+  "flags": 32768,
+  "allowedMentions": {
+    "parse": [],
+    "repliedUser": false
+  },
+  "components": [
+    {
+      "type": 17,
+      "accent_color": 9917105,
+      "components": [
+        {
+          "type": 10,
+          "content": "## Cloud Of Darkness - Run2 Electric Boogaloo"
+        },
+        {
+          "type": 9,
+          "components": [
+            {
+              "type": 10,
+              "content": ":fpclock: **Scheduled Start:** <t:1792684800:F> (<t:1792684800:R>)\n:fpnametag: 3/24 Participants - 1 Application(s)\n:fpatsymbol: Hosted By <@182520880277094400>"
+            }
+          ],
+          "accessory": {
+            "type": 11,
+            "media": {
+              "url": "https://img2.finalfantasyxiv.com/f/15cff6ad5af687333d4ae7545c7b4ec4_7206469080400ed57a5373d0a9c55c59fc0.jpg?1791650372"
+            },
+            "description": "Host profile picture"
+          }
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 5,
+          "label": "View Run",
+          "url": "https://fullparty.gg/"
+        },
+        {
+          "type": 2,
+          "style": 5,
+          "label": "Apply Now",
+          "url": "https://fullparty.gg/"
+        }
+      ]
+    },
+    {
+      "type": 17,
+      "accent_color": 9917105,
+      "components": [
+        {
+          "type": 10,
+          "content": "## Delubrum Reginae Savage - Weekly Clear"
+        },
+        {
+          "type": 9,
+          "components": [
+            {
+              "type": 10,
+              "content": ":fpclock: **Scheduled Start:** <t:1792778400:F> (<t:1792778400:R>)\n:fpnametag: 37/48 Participants - 6 Application(s)\n:fpatsymbol: Hosted By <@182520880277094400>"
+            }
+          ],
+          "accessory": {
+            "type": 11,
+            "media": {
+              "url": "https://img2.finalfantasyxiv.com/f/15cff6ad5af687333d4ae7545c7b4ec4_7206469080400ed57a5373d0a9c55c59fc0.jpg?1791650372"
+            },
+            "description": "Host profile picture"
+          }
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 5,
+          "label": "View Run",
+          "url": "https://fullparty.gg/"
+        },
+        {
+          "type": 2,
+          "style": 5,
+          "label": "Apply Now",
+          "url": "https://fullparty.gg/"
+        }
+      ]
+    },
+    {
+      "type": 17,
+      "accent_color": 9917105,
+      "components": [
+        {
+          "type": 10,
+          "content": "## The Baldesion Arsenal - First-Time Clear"
+        },
+        {
+          "type": 9,
+          "components": [
+            {
+              "type": 10,
+              "content": ":fpclock: **Scheduled Start:** <t:1792861200:F> (<t:1792861200:R>)\n:fpnametag: 42/56 Participants - 9 Application(s)\n:fpatsymbol: Hosted By <@182520880277094400>"
+            }
+          ],
+          "accessory": {
+            "type": 11,
+            "media": {
+              "url": "https://img2.finalfantasyxiv.com/f/15cff6ad5af687333d4ae7545c7b4ec4_7206469080400ed57a5373d0a9c55c59fc0.jpg?1791650372"
+            },
+            "description": "Host profile picture"
+          }
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 5,
+          "label": "View Run",
+          "url": "https://fullparty.gg/"
+        },
+        {
+          "type": 2,
+          "style": 5,
+          "label": "Apply Now",
+          "url": "https://fullparty.gg/"
+        }
+      ]
+    },
+    {
+      "type": 17,
+      "accent_color": 9917105,
+      "components": [
+        {
+          "type": 10,
+          "content": "## Cloud Of Darkness - Practice Night"
+        },
+        {
+          "type": 9,
+          "components": [
+            {
+              "type": 10,
+              "content": ":fpclock: **Scheduled Start:** <t:1792953000:F> (<t:1792953000:R>)\n:fpnametag: 18/24 Participants - 4 Application(s)\n:fpatsymbol: Hosted By <@182520880277094400>"
+            }
+          ],
+          "accessory": {
+            "type": 11,
+            "media": {
+              "url": "https://img2.finalfantasyxiv.com/f/15cff6ad5af687333d4ae7545c7b4ec4_7206469080400ed57a5373d0a9c55c59fc0.jpg?1791650372"
+            },
+            "description": "Host profile picture"
+          }
+        }
+      ]
+    },
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 5,
+          "label": "View Run",
+          "url": "https://fullparty.gg/"
+        },
+        {
+          "type": 2,
+          "style": 5,
+          "label": "Apply Now",
+          "url": "https://fullparty.gg/"
+        }
+      ]
+    },
+    {
+      "type": 10,
+      "content": "-# For the full schedule of **Forked Tower Enjoyers Light** [Click Here](<https://fullparty.gg/>)"
+    }
+  ]
+}

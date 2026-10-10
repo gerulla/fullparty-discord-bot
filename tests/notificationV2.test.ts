@@ -472,6 +472,296 @@ describe("approved notification V2 designs", () => {
     expect(messageText(reminder)).not.toContain("1 Hour");
   });
 
+  describe("starting-soon contacts", () => {
+    const leadHeading =
+      "### You can reach out to your Party Leads for any questions ahead of the run";
+    const hostHeading = "### Or you can reach out to the host directly";
+    const lead = {
+      user_id: 42,
+      discord_user_id: "234567890123456789",
+      character_id: 105,
+      character_name: "Alice Example",
+      character_world: "Twintania",
+    };
+    const host = {
+      user_id: 17,
+      discord_user_id: "345678901234567890",
+      character_id: 88,
+      character_name: "Bob Example",
+      character_world: "Ragnarok",
+    };
+
+    it("renders multiple linked party leads and the host in the saved reminder layout", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          ...payload(),
+          party_leads: [
+            lead,
+            {
+              ...lead,
+              discord_user_id: "456789012345678901",
+              character_name: "Charlie Example",
+              character_world: "Alpha",
+            },
+          ],
+          run_host: host,
+        }),
+      );
+      const reminder = messageComponents(message).find(
+        (component) =>
+          component.type === 17 &&
+          component.components?.some((child) => child.content?.includes(leadHeading)),
+      );
+      expect(reminder?.components?.slice(-4)).toEqual([
+        { type: 14, spacing: 1, divider: true },
+        {
+          type: 10,
+          content:
+            `${leadHeading}\n<@234567890123456789> - Alice Example [Twintania]\n` +
+            "<@456789012345678901> - Charlie Example [Alpha]",
+        },
+        { type: 14, spacing: 1, divider: true },
+        {
+          type: 10,
+          content: `${hostHeading}\n<@345678901234567890> - Bob Example [Ragnarok]`,
+        },
+      ]);
+      expect(messageText(message)).toContain("<t:1794510000:R>");
+      expect(message.allowedMentions).toEqual({ parse: [], repliedUser: false });
+      expect(
+        messageComponents(message).filter((component) => component.type === 2),
+      ).toEqual([
+        { type: 2, style: 5, label: "View Run", url: "https://fullparty.gg/en/runs/456" },
+        {
+          type: 2,
+          style: 5,
+          label: "Discord Server",
+          url: "https://discord.gg/our-group",
+        },
+      ]);
+      expect(
+        dmDeliveryJobSchema.parse({ discordUserId: "123", message, metadata: {} })
+          .message,
+      ).toEqual(message);
+    });
+
+    it("accepts direct data fields and falls back for each missing payload field independently", () => {
+      for (const contactPayload of [{}, { party_leads: [lead] }, { run_host: host }]) {
+        const data = notificationDeliveryDataSchema.parse({
+          ...delivery("runs.starting_soon", contactPayload),
+          party_leads: [lead],
+          run_host: host,
+        });
+        const message = service.createDmMessage(data);
+        expect(messageText(message)).toContain(
+          "<@234567890123456789> - Alice Example [Twintania]",
+        );
+        expect(messageText(message)).toContain(
+          "<@345678901234567890> - Bob Example [Ragnarok]",
+        );
+        expect(
+          messageComponents(message).some(
+            (component) => component.label === "Discord Server",
+          ),
+        ).toBe(false);
+      }
+    });
+
+    it("prefers explicitly supplied payload contacts over stale root values, including empty contacts", () => {
+      const data = notificationDeliveryDataSchema.parse({
+        ...delivery("runs.starting_soon", { party_leads: [lead], run_host: host }),
+        party_leads: [{ ...lead, character_name: "Stale lead" }],
+        run_host: { ...host, character_name: "Stale host" },
+      });
+      expect(messageText(service.createDmMessage(data))).not.toContain("Stale");
+      data.notification.payload = { party_leads: [], run_host: null };
+      const message = service.createDmMessage(data);
+      expect(messageText(message)).not.toContain(leadHeading);
+      expect(messageText(message)).not.toContain(hostHeading);
+      expect(
+        messageComponents(message).filter((component) => component.type === 14),
+      ).toEqual(
+        messageComponents(
+          service.createDmMessage(delivery("runs.starting_soon", {})),
+        ).filter((component) => component.type === 14),
+      );
+    });
+
+    it.each([
+      {},
+      { party_leads: null, run_host: null },
+      { party_leads: "Alice", run_host: [] },
+      {
+        party_leads: [null, 42, "Alice", {}, { character_world: "Alpha" }],
+        run_host: {},
+      },
+    ])(
+      "omits unusable contact sections without changing the older reminder: %j",
+      (contacts) => {
+        const message = service.createDmMessage(delivery("runs.starting_soon", contacts));
+        expect(message).toEqual(
+          service.createDmMessage(delivery("runs.starting_soon", {})),
+        );
+      },
+    );
+
+    it("keeps available character details when there is no linked Discord account and skips malformed entries", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          party_leads: [
+            null,
+            { ...lead, discord_user_id: null },
+            { character_name: "Charlie Example" },
+            { discord_user_id: "456789012345678901" },
+          ],
+          run_host: { ...host, discord_user_id: undefined, character_world: undefined },
+        }),
+      );
+      expect(messageText(message)).toContain(
+        `${leadHeading}\nAlice Example [Twintania]\nCharlie Example\n<@456789012345678901>`,
+      );
+      expect(messageText(message)).toContain(`${hostHeading}\nBob Example`);
+      expect(messageText(message)).not.toMatch(/undefined|null|\[\]/);
+    });
+
+    it.each([
+      "123",
+      "@everyone",
+      "<@234567890123456789>",
+      "234567890123456789>\n@everyone",
+      Number("234567890123456789"),
+    ])("never treats an invalid Discord ID as mention markup: %j", (discordId) => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          party_leads: [{ ...lead, discord_user_id: discordId }],
+          run_host: { ...host, discord_user_id: discordId },
+        }),
+      );
+      expect(messageText(message)).toContain(`${leadHeading}\nAlice Example [Twintania]`);
+      expect(messageText(message)).toContain(`${hostHeading}\nBob Example [Ragnarok]`);
+      expect(messageText(message)).not.toContain("<@");
+      expect(messageText(message)).not.toContain("@everyone");
+    });
+
+    it("deduplicates repeated party leads", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", { party_leads: [lead, lead] }),
+      );
+      expect(messageText(message).match(/<@234567890123456789>/g)).toHaveLength(1);
+      expect(messageText(message)).not.toContain(hostHeading);
+    });
+
+    it("shows the host alone without an empty lead section or a dangling conjunction", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", { run_host: host }),
+      );
+      expect(messageText(message)).not.toContain(leadHeading);
+      expect(messageText(message)).not.toContain(hostHeading);
+      expect(messageText(message)).toContain(
+        "### You can reach out to the host directly\n<@345678901234567890> - Bob Example [Ragnarok]",
+      );
+    });
+
+    it("does not interpret character display text as user or everyone mentions", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          run_host: {
+            ...host,
+            character_name: "**Bob** <@456789012345678901>\n@everyone",
+            character_world: "@here",
+          },
+        }),
+      );
+      const rendered = messageText(message);
+      expect(rendered).toContain("<@345678901234567890> - \\*\\*Bob\\*\\*");
+      expect(rendered).not.toContain("<@456789012345678901>");
+      expect(rendered).not.toContain("@everyone");
+      expect(rendered).not.toContain("@here");
+      expect(message.allowedMentions).toEqual({ parse: [], repliedUser: false });
+    });
+
+    it("escapes masked links, headings and lists in character-only contacts and strips embedded controls", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          party_leads: [
+            {
+              character_name: "[Alice](https://example.org)",
+              character_world: "## World",
+            },
+            { character_name: "## Ali\u0000ce" },
+            { character_name: "- Alice" },
+            { character_name: "1. Alice" },
+          ],
+        }),
+      );
+      expect(
+        messageComponents(message).find((component) =>
+          component.content?.startsWith(leadHeading),
+        )?.content,
+      ).toBe(
+        `${leadHeading}\n\\[Alice](https://example.org) [\\## World]\n` +
+          "\\## Ali ce\n\\- Alice\n1\\. Alice",
+      );
+      expect(messageText(message)).not.toContain("\u0000");
+    });
+
+    it("preserves contact mentions even when the run and group titles expand when escaped", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          ...payload(),
+          run_title: "\\".repeat(800),
+          group_name: "\\".repeat(800),
+          party_leads: [lead],
+          run_host: host,
+        }),
+      );
+      const rendered = messageText(message);
+      expect(rendered).toContain("<@234567890123456789> - Alice Example [Twintania]");
+      expect(rendered).toContain("<@345678901234567890> - Bob Example [Ragnarok]");
+      expect(rendered.length).toBeLessThanOrEqual(3500);
+    });
+
+    it("escapes display text, removes line controls and keeps a large lead list within Discord limits", () => {
+      const message = service.createDmMessage(
+        delivery("runs.starting_soon", {
+          ...payload(),
+          party_leads: Array.from({ length: 100 }, (_, index) => ({
+            ...lead,
+            character_name: `**Lead ${String(index)}**\n${"x".repeat(3000)}\u0000`,
+            character_world: "**World**\r\n",
+          })),
+          run_host: host,
+        }),
+      );
+      const rendered = messageText(message);
+      expect(rendered).toContain("\\*\\*Lead 0\\*\\*");
+      expect(rendered).not.toContain("\u0000");
+      expect(rendered).not.toContain("\r");
+      expect(rendered).toContain(
+        `${hostHeading}\n<@345678901234567890> - Bob Example [Ragnarok]`,
+      );
+      expect(rendered.length).toBeLessThanOrEqual(4000);
+      expect(messageComponents(message).length).toBeLessThanOrEqual(40);
+      expect(message.allowedMentions).toEqual({ parse: [], repliedUser: false });
+      expect(
+        dmDeliveryJobSchema.safeParse({ discordUserId: "123", message, metadata: {} })
+          .success,
+      ).toBe(true);
+    });
+
+    it.each(["runs.starting_now", "runs.cancelled", "assignments.assigned"])(
+      "does not add reminder contact blocks to %s",
+      (type) => {
+        const message = service.createDmMessage(
+          delivery(type, { ...payload(), party_leads: [lead], run_host: host }),
+        );
+        expect(messageText(message)).not.toContain(leadHeading);
+        expect(messageText(message)).not.toContain(hostHeading);
+        expect(messageText(message)).not.toContain("<@234567890123456789>");
+      },
+    );
+  });
+
   it("bounds large dynamic fields and omits invalid or oversized button URLs", () => {
     const large = payload();
     large.run_title = "a".repeat(5000);

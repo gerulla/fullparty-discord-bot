@@ -426,6 +426,51 @@ world/character lines without changing existing fields:
 
 Place that object inside `data.notification.payload`.
 
+## Starting-soon contacts
+
+For `runs.starting_soon`, the orange reminder container can also show party leads
+and the run host. Supply `data.notification.payload.party_leads` and
+`data.notification.payload.run_host`:
+
+```json
+{
+  "party_leads": [
+    {
+      "user_id": 42,
+      "discord_user_id": "234567890123456789",
+      "character_id": 105,
+      "character_name": "Alice Example",
+      "character_world": "Twintania"
+    }
+  ],
+  "run_host": {
+    "user_id": 17,
+    "discord_user_id": "345678901234567890",
+    "character_id": 88,
+    "character_name": "Bob Example",
+    "character_world": "Ragnarok"
+  }
+}
+```
+
+The bot also accepts these fields directly under `data`, alongside
+`data.notification`, when the corresponding field is absent from
+`data.notification.payload`. An explicit `null` or empty lead list in the payload
+does not fall back to a different value. The rendered contact line is
+`<@234567890123456789> - Alice Example [Twintania]`: the Discord ID creates the
+profile mention, while the character name and world provide its label.
+`user_id` and `character_id` are accepted but are not needed to render the message.
+Mentions remain silent under the notification's existing mention policy.
+
+Both contact sections are optional. Missing or null contacts, an empty lead list,
+or entries with no usable contact details omit the affected section and its
+divider. A missing or invalid Discord ID can still display a character name; a
+missing character name leaves the mention, and a missing world omits the brackets.
+No lookup or additional payload field is required. This is an addition to the
+existing `discord.notification.delivery` event with type
+`runs.starting_soon`; subscriptions, recipient selection, signature verification,
+and delivery deduplication remain unchanged.
+
 ## Automation event addition
 
 Add optional `data.run_url` to `discord.guild.run_reminder`,
