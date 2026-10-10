@@ -76,3 +76,40 @@ are unchanged. The dashboard never manufactures demo metrics in production.
 
 The browser keeps the bearer token in session storage as before. Treat it as a
 credential: use HTTPS, restrict who can retrieve it, and log out on shared devices.
+
+## Server announcements
+
+Open **Announcements** in the dashboard and paste a Discord message JSON object.
+**Load update draft** loads the bundled, editable announcement from
+[`ui/src/templates/bot-update.json`](ui/src/templates/bot-update.json).
+
+- **Send preview to me** sends only to `PAYLOAD_COMMAND_ALLOWED_USER_ID`, the same
+  owner account used by `/payload` and `!token`.
+- **Send to all servers** shows a confirmation with the eligible server count.
+  Each server receives one message in its configured **Bot Log Channel**. Servers
+  with no usable log channel are listed as skipped. Broadcasts never send user DMs.
+- Delivery history shows each server's result. Sending runs in the background;
+  leaving the page does not stop an accepted broadcast.
+
+Both classic messages/embeds and Components V2 are supported, including remote
+images and link buttons. Mentions are always disabled. Interactive controls, polls,
+file uploads and attachment references are rejected. The normal admin token is
+required for every announcement endpoint.
+
+Requests and delivery results are persisted in SQLite. Retrying the same request
+ID returns the existing operation. After a restart, queued deliveries resume when
+Discord is ready; interrupted or uncertain sends are marked **unknown** and are
+not automatically repeated. Check the destination channel before manually sending
+again. The composer text itself is held only in browser memory.
+
+The bot supplies delivery through the `AdminAnnouncements` port. Endpoints:
+
+- `GET /admin/api/announcements`: destinations, revision and recent batches.
+- `GET /admin/api/announcements/:id`: a batch's delivery results.
+- `POST /admin/api/announcements/preview`: `{ messageJson, requestId }`.
+- `POST /admin/api/announcements/broadcast`: additionally requires the reviewed
+  `targetsRevision`; changed destinations require another review.
+
+`requestId` must be a UUID. Apply the normal build and restart to load the new
+dashboard, routes and automatic database migration; no slash-command registration
+is needed.

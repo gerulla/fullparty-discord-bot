@@ -5,8 +5,10 @@ import type {
   UserDmQueueSnapshot,
 } from "../shared/contracts.js";
 import type { AdminStore } from "../shared/telemetry.js";
+import type { AdminAnnouncements } from "./announcementsApi.js";
 
 export type AdminApiOptions = {
+  announcements?: AdminAnnouncements | undefined;
   adminApiToken?: string | undefined;
   store?: AdminStore | undefined;
   createHealth(): Promise<HealthSnapshot>;

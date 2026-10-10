@@ -7,6 +7,7 @@ import type {
 } from "./telemetry.js";
 
 export type * from "./telemetry.js";
+export type * from "./announcements.js";
 
 export type HealthIssue = {
   check: string;

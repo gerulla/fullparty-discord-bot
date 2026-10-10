@@ -4,12 +4,14 @@ import { AdminApiClient, AdminApiError } from "../api/adminApiClient.js";
 import { formatNumber } from "../lib/formatters.js";
 import { useDashboardMetrics } from "./useDashboardMetrics.js";
 import { useRuntimeLogs } from "./useRuntimeLogs.js";
+import { useAnnouncements } from "./useAnnouncements.js";
 
 const storageKey = "fullparty.adminApiToken";
 const sections = [
   "Overview",
   "Events",
   "Messaging",
+  "Announcements",
   "Guilds",
   "Automation",
   "Failures",
@@ -28,6 +30,7 @@ export function useDashboard(api = new AdminApiClient()) {
   const memberCacheRefreshMessage = ref("");
   const metrics = useDashboardMetrics(dashboard, selectedGuildId);
   const logs = useRuntimeLogs(api, () => authenticatedToken.value, logout);
+  const announcements = useAnnouncements(api, () => authenticatedToken.value, logout);
   let session = new AbortController();
 
   function setDashboard(value: DashboardPayload): void {
@@ -131,6 +134,7 @@ export function useDashboard(api = new AdminApiClient()) {
     session.abort();
     session = new AbortController();
     logs.clear();
+    announcements.clear();
     authenticatedToken.value = "";
     token.value = "";
     dashboard.value = null;
@@ -154,6 +158,9 @@ export function useDashboard(api = new AdminApiClient()) {
   });
   watch([activeSection, metrics.isLoggedIn], () => {
     logs.setActive(activeSection.value === "Log" && metrics.isLoggedIn.value);
+    announcements.setActive(
+      activeSection.value === "Announcements" && metrics.isLoggedIn.value,
+    );
   });
 
   return {
@@ -168,6 +175,7 @@ export function useDashboard(api = new AdminApiClient()) {
     memberCacheRefreshMessage,
     ...metrics,
     ...logs,
+    ...announcements,
     login,
     logout,
     refreshDashboard,

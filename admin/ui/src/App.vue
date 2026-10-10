@@ -7,6 +7,9 @@ import LoginPage from "./pages/LoginPage.vue";
 const OverviewPage = defineAsyncComponent(() => import("./pages/OverviewPage.vue"));
 const EventsPage = defineAsyncComponent(() => import("./pages/EventsPage.vue"));
 const MessagingPage = defineAsyncComponent(() => import("./pages/MessagingPage.vue"));
+const AnnouncementsPage = defineAsyncComponent(
+  () => import("./pages/AnnouncementsPage.vue"),
+);
 const GuildsPage = defineAsyncComponent(() => import("./pages/GuildsPage.vue"));
 const AutomationPage = defineAsyncComponent(() => import("./pages/AutomationPage.vue"));
 const LogPage = defineAsyncComponent(() => import("./pages/LogPage.vue"));
@@ -80,6 +83,8 @@ const {
       <EventsPage v-else-if="activeSection === 'Events'" />
 
       <MessagingPage v-else-if="activeSection === 'Messaging'" />
+
+      <AnnouncementsPage v-else-if="activeSection === 'Announcements'" />
 
       <GuildsPage v-else-if="activeSection === 'Guilds'" />
 

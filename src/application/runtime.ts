@@ -1,4 +1,6 @@
 import { SqliteAdminStore, createAdminApiToken } from "@fullparty/admin";
+import { AnnouncementService } from "../admin/announcements/service.js";
+import { SqliteAnnouncementStore } from "../admin/announcements/store.js";
 import type { BotContext } from "../bot/context.js";
 import { createBotClient } from "../bot/createClient.js";
 import type { parseConfig } from "../config/env.js";
@@ -59,6 +61,10 @@ export async function startApplication(
       adminDatabase.close();
     });
     const adminStore = new SqliteAdminStore(adminDatabase);
+    const announcementStore = new SqliteAnnouncementStore(config.DATABASE_PATH);
+    resources.add("announcement database", () => {
+      announcementStore.close();
+    });
     const guildRunRoles = new SqliteGuildRunRoleStore(config.DATABASE_PATH);
     resources.add("run roles", () => {
       guildRunRoles.close();
@@ -97,6 +103,13 @@ export async function startApplication(
     };
     const client = createBotClient(context);
     resources.add("Discord client", () => client.destroy());
+    const announcements = new AnnouncementService({
+      client,
+      context,
+      store: announcementStore,
+    });
+    context.announcements = announcements;
+    resources.add("announcements", () => announcements.stop());
     resources.add("DM queue", async () => {
       userDmRateLimiter.stop();
       await userDmRateLimiter.waitForIdle();
@@ -157,6 +170,7 @@ export async function startApplication(
     resources.add("HTTP server", () => stopWebhookServer(server));
     logger.info("Starting Discord client login.");
     await client.login(config.DISCORD_TOKEN);
+    announcements.start();
     userDmRateLimiter.resume();
     memberScheduler.start();
     automationQueue.start();

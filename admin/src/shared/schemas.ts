@@ -1,4 +1,11 @@
 import { z } from "zod";
+export {
+  announcementOverviewResponseSchema,
+  announcementBatchResponseSchema,
+  announcementPreviewResponseSchema,
+  announcementRequestSchema,
+  announcementBroadcastRequestSchema,
+} from "./announcements.js";
 import type {
   AdminAutomationRunRecord,
   AdminAutomationRunStatus,

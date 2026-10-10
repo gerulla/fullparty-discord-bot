@@ -1,4 +1,5 @@
 import type { AdminStore } from "@fullparty/admin";
+import type { AnnouncementService } from "../admin/announcements/service.js";
 import type { UserDmRateLimiter } from "../dm/userDmRateLimiter.js";
 import type { FullpartyApi } from "../fullparty/client.js";
 import type { GuildRunReminderQueue } from "../guildAutomation/runReminderQueue.js";
@@ -15,6 +16,7 @@ import type { LatestPayloadStore } from "../payloads/latestPayloadStore.js";
 export type BotContext = {
   adminApiToken?: string | undefined;
   adminStore?: AdminStore | undefined;
+  announcements?: AnnouncementService | undefined;
   developmentJsonEnabled?: boolean | undefined;
   failureReporter?: FailureReporter | undefined;
   fullparty: FullpartyApi;

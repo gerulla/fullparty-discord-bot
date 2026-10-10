@@ -6,6 +6,7 @@ import type {
   UserDmQueueSummary,
 } from "../shared/contracts.js";
 import type { AdminApiOptions } from "./ports.js";
+import { handleAnnouncementsRequest } from "./announcementsApi.js";
 export type { AdminApiOptions } from "./ports.js";
 
 export async function handleAdminApiRequest(
@@ -41,6 +42,9 @@ export async function handleAdminApiRequest(
     });
     return true;
   }
+
+  if (await handleAnnouncementsRequest(request, response, url, options.announcements))
+    return true;
 
   if (
     request.method === "GET" &&

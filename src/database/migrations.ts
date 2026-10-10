@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { announcements } from "./migrations/announcements.js";
 import { automationQueue } from "./migrations/automationQueue.js";
 import { dmQueue } from "./migrations/dmQueue.js";
 import { dmRetries } from "./migrations/dmRetries.js";
@@ -27,6 +28,7 @@ const migrations = [
   guildScheduleModes,
   guildScheduleFormat,
   dmDeliveryNonce,
+  announcements,
 ];
 
 export function migrateBotDatabase(database: DatabaseSync): void {

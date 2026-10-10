@@ -1,0 +1,103 @@
+{
+  "flags": 32768,
+  "allowedMentions": {
+    "parse": [],
+    "repliedUser": false
+  },
+  "components": [
+    {
+      "type": 17,
+      "accent_color": 9912567,
+      "components": [
+        {
+          "type": 10,
+          "content": "## A fresh look for FullParty\nWe’ve updated the bot to make run updates easier to read, guides easier to find, and server schedules easier to manage."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 2
+        },
+        {
+          "type": 10,
+          "content": "### Your run updates, at a glance\nApplication updates, roster changes and run reminders have a refreshed design, helping you spot the details that matter."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### Find a guide. Share it with your party.\nUse `/info` to browse your server’s guides in a menu only you can see.\n\nFound what you need? Press **Show** to share it in the channel. The menu closes once the guide has been posted."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### A little less clutter\n`/help` now shows the commands relevant to you, whether you’re messaging the bot or using it in a server.\n\nWe’ve also improved message delivery and reduced the chance of receiving duplicate updates.\n-# /faq is temporarily unavailable. Use /help to see the available commands."
+        }
+      ]
+    },
+    {
+      "type": 17,
+      "accent_color": 9912567,
+      "components": [
+        {
+          "type": 10,
+          "content": "## For server organisers\nKeeping your community ready for the next run just got easier."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### Everything has its place\nOpen `/setup` to find four dedicated settings pages:\n**Bot Settings · Role Templates · Nickname Sync · Schedule Settings**\n\nUse the buttons to open a section and **Back** to return."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### Keep your schedule up to date\nChoose how your server’s schedule refreshes:\n\n**Disabled** — post it yourself with `/postruns`.\n**Timed Refresh** — refresh automatically every 1–7 days.\n**Run Detection** — refresh when runs are added or removed.\n\nChoose a **Schedule Channel** for both manual posts and automatic updates."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 1
+        },
+        {
+          "type": 10,
+          "content": "### Pick the look that suits your server\nKeep things compact with **Plain**, or choose **Expanded** for individual run cards with more details.\n\nExpanded cards include **View Run** and **Apply Now** buttons, taking members straight to FullParty."
+        },
+        {
+          "type": 14,
+          "divider": true,
+          "spacing": 2
+        },
+        {
+          "type": 10,
+          "content": "**Ready to try it?**\nOpen `/setup` → **Schedule Settings** to preview the styles and choose your preferences.\n-# You need Manage Server permission to change these settings."
+        },
+        {
+          "type": 1,
+          "components": [
+            {
+              "type": 2,
+              "style": 5,
+              "label": "Visit FullParty",
+              "url": "https://fullparty.gg"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
