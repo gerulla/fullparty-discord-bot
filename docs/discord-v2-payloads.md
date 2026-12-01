@@ -11,12 +11,12 @@ checked against this repository's formatters and test fixtures.
 
 ## Coverage
 
-These 21 notification types use V2. Types without a saved V2 design retain their
+These 22 notification types use V2. Types without a saved V2 design retain their
 existing presentation.
 
 | Family           | `data.notification.type` values                                                                                                                                                                                                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Applications (6) | `applications.cancelled`, `applications.declined`, `applications.submitted`, `applications.updated`, `applications.withdrawn`, `applications.new_for_review`                                                                                                                                        |
+| Applications (7) | `applications.cancelled`, `applications.declined`, `applications.submitted`, `applications.updated`, `applications.withdrawn`, `applications.new_for_review`, `applications.withdrawn_for_review`                                                                                                   |
 | Assignments (9)  | `assignments.assigned`, `assignments.designation_assigned`, `assignments.designation_removed`, `assignments.marked_missing`, `assignments.missing_restored`, `assignments.on_bench`, `assignments.returned_to_queue`, `assignments.roster_published_assigned`, `assignments.roster_published_bench` |
 | Runs (5)         | `runs.cancelled`, `runs.completed`, `runs.party_finder_published`, `runs.starting_now`, `runs.starting_soon`                                                                                                                                                                                        |
 | Account (1)      | `user.discord_login`                                                                                                                                                                                                                                                                                |
@@ -164,23 +164,23 @@ omits that element; it does not prevent the notification being delivered. Missin
 run text falls back to existing fields, then to “Your run”. The bot never fills
 missing information with the workshop's sample people, images, or links.
 
-| New or newly explicit path              | Used by                                                    | Value                                                                                                                    |
-| --------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `payload.run_title`                     | All 20 types                                               | Full display title including a custom run name. Optional override of existing activity text.                             |
-| `payload.group_name`                    | All 20 types                                               | Human-readable hosting group name. Existing group text remains a fallback.                                               |
-| `payload.group_icon_url`                | All 20 types                                               | Hosting group's logo shown as a thumbnail.                                                                               |
-| `payload.banner_image_url`              | Application and run types                                  | Banner image shown above the run details.                                                                                |
-| `payload.run_url`                       | Application and run buttons; assignment fallback           | Canonical website URL for this run. Supply this separately from an account/application page.                             |
-| `payload.discord_url`                   | Application types except new-for-review; assignments; runs | Host's Discord invite or accessible server/channel URL.                                                                  |
-| `payload.application_url`               | Application types except new-for-review                    | URL for the recipient's application. Falls back to `data.notification.action_url`.                                       |
-| `payload.character_world`               | New-for-review and detailed roster cards                   | Character world, appended as `[World]`. Send a bare character name in the existing character field to avoid duplication. |
-| `payload.character_avatar_url`          | New-for-review and detailed roster cards                   | Character portrait thumbnail.                                                                                            |
-| `payload.applicant_name`                | `applications.new_for_review`                              | Applicant's FullParty display name shown beneath the character.                                                          |
-| `payload.applicant_profile_url`         | `applications.new_for_review`                              | Applicant's FullParty profile URL.                                                                                       |
-| `payload.roster.fields[].meta.icon_url` | Detailed roster cards                                      | Image for that specific field, such as Class or Phantom job. The existing field structure is reused.                     |
-| `payload.party_finder.datacenter`       | `runs.party_finder_published`                              | Data center displayed after the PF world, e.g. `Light`. Spelling is `datacenter`.                                        |
-| `payload.party_finder.region`           | `runs.party_finder_published`                              | Region displayed after the data center, e.g. `EU`.                                                                       |
-| `payload.party_finder.character_world`  | `runs.party_finder_published`                              | PF host character's world, shown after `@`. It can differ from the PF listing's `world`.                                 |
+| New or newly explicit path              | Used by                                            | Value                                                                                                                    |
+| --------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `payload.run_title`                     | Applications, assignments, runs                    | Full display title including a custom run name. Optional override of existing activity text.                             |
+| `payload.group_name`                    | Applications, assignments, runs                    | Human-readable hosting group name. Existing group text remains a fallback.                                               |
+| `payload.group_icon_url`                | Applications, assignments, runs                    | Hosting group's logo shown as a thumbnail.                                                                               |
+| `payload.banner_image_url`              | Application and run types                          | Banner image shown above the run details.                                                                                |
+| `payload.run_url`                       | Application and run buttons; assignment fallback   | Canonical website URL for this run. Supply this separately from an account/application page.                             |
+| `payload.discord_url`                   | Applicant confirmations; assignments; runs         | Host's Discord invite or accessible server/channel URL.                                                                  |
+| `payload.application_url`               | Applicant confirmations and `applications.updated` | URL for the affected application, not necessarily the recipient's. Falls back to `data.notification.action_url`.         |
+| `payload.character_world`               | Reviewer notifications and detailed roster cards   | Character world, appended as `[World]`. Send a bare character name in the existing character field to avoid duplication. |
+| `payload.character_avatar_url`          | Reviewer notifications and detailed roster cards   | Character portrait thumbnail.                                                                                            |
+| `payload.applicant_name`                | Reviewer notifications                             | Applicant's FullParty display name shown beneath the character.                                                          |
+| `payload.applicant_profile_url`         | Reviewer notifications                             | Applicant's FullParty profile URL.                                                                                       |
+| `payload.roster.fields[].meta.icon_url` | Detailed roster cards                              | Image for that specific field, such as Class or Phantom job. The existing field structure is reused.                     |
+| `payload.party_finder.datacenter`       | `runs.party_finder_published`                      | Data center displayed after the PF world, e.g. `Light`. Spelling is `datacenter`.                                        |
+| `payload.party_finder.region`           | `runs.party_finder_published`                      | Region displayed after the data center, e.g. `EU`.                                                                       |
+| `payload.party_finder.character_world`  | `runs.party_finder_published`                      | PF host character's world, shown after `@`. It can differ from the PF listing's `world`.                                 |
 
 “Detailed roster cards” means `assignments.assigned`,
 `assignments.roster_published_assigned`, and
@@ -196,10 +196,31 @@ the supplied slot label (`"Fill in 1 (Party B)"`) in the position summary and ad
 null, or blank target label omits this extra line. Benched publication never shows
 the fill-in line. Keep both notification type fields consistent with the event.
 
-For new-for-review notifications, `data.user` and `data.discord_user` identify the
+Reviewer notifications are `applications.new_for_review`, `applications.updated`,
+and `applications.withdrawn_for_review`. Their wording describes another person's
+application, rather than saying "Your application". They include the applicant's
+identity when supplied, run details, and the scheduled start. Updated applications
+can link directly to the affected application; withdrawals link to the run instead.
+Only new-for-review uses `params.count` as an applications-waiting count.
+
+For `applications.updated`, the **View Application** button adds
+`application=<payload.application_id>` to `payload.application_url` (or its
+`action_url` fallback) when the ID is a positive, safe integer. Existing query
+parameters and fragments are preserved; an existing `application` parameter is
+replaced. For example, `/groups/example/dashboard/activities/420` becomes
+`/groups/example/dashboard/activities/420?application=912`. The website is
+responsible for opening that application from the query parameter. **View Run**
+and applicant confirmation links remain unchanged. Missing or invalid IDs leave
+the supplied application URL unchanged.
+
+For reviewer notifications, `data.user` and `data.discord_user` identify the
 **recipient/reviewer**, not the applicant. Populate the explicit applicant fields
 from the application being reviewed. The bot does not infer the applicant from
 the recipient.
+
+`applications.submitted`, `applications.cancelled`, `applications.declined`, and
+`applications.withdrawn` retain applicant-facing confirmation wording. Use
+`applications.withdrawn_for_review` for the host's withdrawal notification.
 
 Only populate `data.notification.payload.discord_url` when the hosting group has
 a linked Discord server. Otherwise send `null` or omit the field. Every

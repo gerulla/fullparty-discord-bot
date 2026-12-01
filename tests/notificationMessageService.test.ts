@@ -19,6 +19,7 @@ describe("NotificationMessageService", () => {
         "applications.submitted",
         "applications.updated",
         "applications.withdrawn",
+        "applications.withdrawn_for_review",
         "applications.declined",
         "applications.cancelled",
         "characters.added",

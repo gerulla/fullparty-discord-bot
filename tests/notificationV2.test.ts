@@ -15,6 +15,7 @@ const approved = [
   ["applications.updated", 2325220],
   ["applications.withdrawn", 10991030],
   ["applications.new_for_review", 33023],
+  ["applications.withdrawn_for_review", 10991030],
   ["assignments.assigned", 6539064],
   ["assignments.designation_assigned", 15378965],
   ["assignments.designation_removed", 15378965],
@@ -202,32 +203,312 @@ describe("approved notification V2 designs", () => {
     ]);
   });
 
-  it("uses the applicant's identity and explicit images, never the review recipient or first nested icon", () => {
-    const message = service.createDmMessage(
-      delivery("applications.new_for_review", payload(), { count: 3 }),
-    );
-    expect(messageText(message)).toContain("Ari Vale [Alpha]");
-    expect(messageText(message)).toContain("Applicant Ari");
-    expect(messageText(message)).toContain("Applications waiting:** 3");
-    expect(messageText(message)).not.toContain("Recipient Reviewer");
+  it.each([
+    "applications.new_for_review",
+    "applications.updated",
+    "applications.withdrawn_for_review",
+  ])(
+    "uses the applicant's identity and explicit images for %s, never the recipient",
+    (type) => {
+      const message = service.createDmMessage(delivery(type, payload(), { count: 3 }));
+      expect(messageText(message)).toContain("Ari Vale [Alpha]");
+      expect(messageText(message)).toContain("Applicant Ari");
+      if (type === "applications.new_for_review") {
+        expect(messageText(message)).toContain("Applications waiting:** 3");
+      } else {
+        expect(messageText(message)).not.toContain("Applications waiting:");
+      }
+      expect(messageText(message)).not.toContain("Your application");
+      expect(messageText(message)).not.toContain("Recipient Reviewer");
+      expect(
+        messageComponents(message)
+          .filter((c) => c.type === 11)
+          .map((c) => c.media?.url),
+      ).toEqual([
+        "https://fullparty.gg/images/group.webp",
+        "https://fullparty.gg/images/character.webp",
+      ]);
+      const missingApplicant = payload();
+      delete missingApplicant.applicant_name;
+      delete missingApplicant.applicant_profile_url;
+      const fallback = service.createDmMessage(delivery(type, missingApplicant));
+      expect(messageText(fallback)).not.toContain("Recipient Reviewer");
+      expect(
+        messageComponents(fallback).some((c) => c.label === "View User Profile"),
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      "applications.updated",
+      "Application updated",
+      "An applicant updated their application for this run.",
+    ],
+    [
+      "applications.withdrawn_for_review",
+      "Application withdrawn",
+      "An applicant withdrew their application from this run.",
+    ],
+  ])(
+    "renders %s as a detailed host notification instead of an applicant confirmation or fallback",
+    (type, title, summary) => {
+      const message = service.createDmMessage(delivery(type));
+      expect(messageText(message)).toContain(`## ${title}`);
+      expect(messageText(message)).toContain(summary);
+      expect(messageText(message)).toContain("Our weekly raid");
+      expect(messageText(message)).toContain("Scheduled Start:** <t:1794510000:F>");
+      expect(messageText(message)).toContain("Ari Vale [Alpha]");
+      expect(messageText(message)).not.toContain("Your application");
+      expect(messageText(message)).not.toContain("You have a new FullParty notification");
+      const links = messageComponents(message).filter(
+        (component) => component.type === 2,
+      );
+      expect(links).toEqual([
+        ...(type === "applications.updated"
+          ? [
+              {
+                type: 2,
+                style: 5,
+                label: "View Application",
+                url: "https://fullparty.gg/applications/789",
+              },
+            ]
+          : []),
+        { type: 2, style: 5, label: "View Run", url: "https://fullparty.gg/en/runs/456" },
+        {
+          type: 2,
+          style: 5,
+          label: "View User Profile",
+          url: "https://fullparty.gg/users/ari",
+        },
+      ]);
+    },
+  );
+
+  it.each(["applications.updated", "applications.withdrawn_for_review"])(
+    "keeps sparse %s truthful and uses supplied params without identifying the recipient as the applicant",
+    (type) => {
+      const data = delivery(type, null, {
+        activity: "Custom run",
+        group: "Hosting group",
+        character: "Applicant Character",
+      });
+      const message = service.createDmMessage(data);
+      expect(messageText(message)).toContain("Custom run");
+      expect(messageText(message)).toContain("Applicant Character");
+      expect(messageText(message)).not.toMatch(
+        /Your application|Recipient Reviewer|undefined|null/,
+      );
+      expect(
+        messageComponents(message).filter((component) => component.type === 2),
+      ).toEqual([
+        { type: 2, style: 5, label: "View Run", url: "https://fullparty.gg/en/runs/456" },
+      ]);
+      delete data.notification.params.character;
+      expect(messageText(service.createDmMessage(data))).not.toContain("## Character");
+    },
+  );
+
+  it.each([
+    ["applications.updated", "pending", "Application updated"],
+    ["applications.withdrawn_for_review", "withdrawn", "Application withdrawn"],
+  ])(
+    "renders the supplied %s host payload with its run, applicant and nullable URLs",
+    (type, status, title) => {
+      const applicationUrl =
+        "https://fullparty.example/groups/forked-tower-enjoyers/dashboard/activities/420";
+      const runUrl =
+        "https://fullparty.example/groups/forked-tower-enjoyers/activities/420";
+      const groupIcon =
+        "https://fullparty.example/images/transform?path=groups%2Flogo.webp&width=256&height=256&fit=contain";
+      const banner =
+        "https://fullparty.example/images/transform?path=activity-types%2Ftower.webp&width=1200&height=400&fit=crop&position=center&upscale=1";
+      const characterAvatar = "https://images.example/characters/ari.jpg";
+      const startsAt = "2026-12-04T20:00:00+00:00";
+      const data = notificationDeliveryDataSchema.parse({
+        notification_delivery_id: type === "applications.updated" ? 810 : 811,
+        notification_event_id: type === "applications.updated" ? 710 : 711,
+        type,
+        category: "applications",
+        user: { id: 42, name: "Example Host" },
+        discord_user: { id: "234567890123456789" },
+        notification: {
+          type,
+          category: "applications",
+          params: {
+            activity: "Magitaur practice",
+            group: "Forked Tower Enjoyers",
+            character: "Ari Vale",
+            reason: null,
+          },
+          action_url: applicationUrl,
+          payload: {
+            run_title: "Magitaur practice",
+            group_name: "Forked Tower Enjoyers",
+            group_icon_url: groupIcon,
+            banner_image_url: banner,
+            run_url: runUrl,
+            discord_url: null,
+            starts_at: startsAt,
+            character_world: "Twintania",
+            character_avatar_url: characterAvatar,
+            application_id: 912,
+            activity_id: 420,
+            group_id: 17,
+            group_slug: "forked-tower-enjoyers",
+            activity_title: "Magitaur practice",
+            character_name: "Ari Vale",
+            character_image_url: characterAvatar,
+            status,
+            review_reason: null,
+            group_profile_image_url: groupIcon,
+            activity_banner_image_url: banner,
+            application_url: applicationUrl,
+            applicant_name: "Example Applicant",
+            applicant_profile_url: null,
+          },
+        },
+      });
+      const message = service.createDmMessage(data);
+      const rendered = messageText(message);
+      expect(rendered).toContain(`## ${title}`);
+      expect(rendered).toContain("## Magitaur practice");
+      expect(rendered).toContain("Hosted By: Forked Tower Enjoyers");
+      expect(rendered).toContain(
+        `**Scheduled Start:** <t:${String(Date.parse(startsAt) / 1000)}:F>`,
+      );
+      expect(rendered).toContain("**Ari Vale [Twintania]**");
+      expect(rendered).toContain("Example Applicant");
+      expect(rendered).not.toMatch(
+        /Your application|Example Host|Note from the Host|undefined|null/,
+      );
+      expect(
+        messageComponents(message).filter((component) => component.type === 2),
+      ).toEqual([
+        ...(type === "applications.updated"
+          ? [
+              {
+                type: 2,
+                style: 5,
+                label: "View Application",
+                url: `${applicationUrl}?application=912`,
+              },
+            ]
+          : []),
+        { type: 2, style: 5, label: "View Run", url: runUrl },
+      ]);
+      expect(
+        messageComponents(message)
+          .filter((component) => component.type === 11)
+          .map((component) => component.media?.url),
+      ).toEqual([groupIcon, characterAvatar]);
+      expect(JSON.stringify(message)).toContain(banner);
+      expect(message.flags).toBe(MessageFlags.IsComponentsV2);
+      expect(
+        dmDeliveryJobSchema.parse({
+          discordUserId: data.discord_user.id,
+          message,
+          metadata: {},
+        }).message,
+      ).toEqual(message);
+    },
+  );
+
+  it.each([
+    [
+      "/groups/example/dashboard/activities/420",
+      "https://fullparty.gg/groups/example/dashboard/activities/420?application=912",
+    ],
+    [
+      "/groups/example/dashboard/activities/420?tab=applications#roster",
+      "https://fullparty.gg/groups/example/dashboard/activities/420?tab=applications&application=912#roster",
+    ],
+    [
+      "https://fullparty.example/groups/example/dashboard/activities/420?application=123&tab=applications&application=456#roster",
+      "https://fullparty.example/groups/example/dashboard/activities/420?application=912&tab=applications#roster",
+    ],
+  ])(
+    "adds the application ID to the host's application link without changing other URL parts: %s",
+    (url, expected) => {
+      for (const source of ["application_url", "action_url"]) {
+        const data = delivery("applications.updated", {
+          application_id: 912,
+          ...(source === "application_url" ? { application_url: url } : {}),
+          run_url: url,
+        });
+        if (source === "action_url") data.notification.action_url = url;
+        const links = messageComponents(service.createDmMessage(data)).filter(
+          (component) => component.type === 2,
+        );
+        expect(links).toEqual([
+          { type: 2, style: 5, label: "View Application", url: expected },
+          {
+            type: 2,
+            style: 5,
+            label: "View Run",
+            url: new URL(url, "https://fullparty.gg").href,
+          },
+        ]);
+      }
+    },
+  );
+
+  it.each([undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "not-an-id"])(
+    "does not invent an application query for an unusable ID: %j",
+    (applicationId) => {
+      const data = delivery("applications.updated", { application_id: applicationId });
+      data.notification.action_url = "/applications?tab=pending#list";
+      expect(
+        messageComponents(service.createDmMessage(data)).find(
+          (component) => component.label === "View Application",
+        )?.url,
+      ).toBe("https://fullparty.gg/applications?tab=pending#list");
+    },
+  );
+
+  it("does not add the host deep link to applicant confirmations", () => {
+    const data = delivery("applications.submitted", {
+      application_id: 912,
+      application_url: "/account/applications",
+    });
     expect(
-      messageComponents(message)
-        .filter((c) => c.type === 11)
-        .map((c) => c.media?.url),
+      messageComponents(service.createDmMessage(data)).find(
+        (component) => component.label === "View Application",
+      )?.url,
+    ).toBe("https://fullparty.gg/account/applications");
+  });
+
+  it("does not label an application-only link as a run destination for host updates", () => {
+    const data = delivery("applications.updated", null);
+    data.notification.action_url = "/applications/789";
+    const message = service.createDmMessage(data);
+    expect(
+      messageComponents(message).filter((component) => component.type === 2),
     ).toEqual([
-      "https://fullparty.gg/images/group.webp",
-      "https://fullparty.gg/images/character.webp",
+      {
+        type: 2,
+        style: 5,
+        label: "View Application",
+        url: "https://fullparty.gg/applications/789",
+      },
     ]);
-    const missingApplicant = payload();
-    delete missingApplicant.applicant_name;
-    delete missingApplicant.applicant_profile_url;
-    const fallback = service.createDmMessage(
-      delivery("applications.new_for_review", missingApplicant),
-    );
-    expect(messageText(fallback)).not.toContain("Recipient Reviewer");
-    expect(messageComponents(fallback).some((c) => c.label === "View User Profile")).toBe(
-      false,
-    );
+  });
+
+  it.each([
+    "applications.submitted",
+    "applications.cancelled",
+    "applications.declined",
+    "applications.withdrawn",
+  ])("keeps %s as an applicant confirmation", (type) => {
+    const message = service.createDmMessage(delivery(type));
+    expect(messageText(message)).toContain("Your application to this run");
+    expect(messageText(message)).not.toContain("Applicant Ari");
+    expect(
+      messageComponents(message).some(
+        (component) => component.label === "Discord Server",
+      ),
+    ).toBe(true);
   });
 
   it("keeps roster position/party separate from character and dynamic field images", () => {

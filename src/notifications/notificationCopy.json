@@ -44,13 +44,19 @@
     },
     "applications.updated": {
       "title": "Application updated",
-      "description": "An application was updated.",
+      "description": "An applicant updated their application for this run.",
       "actionLabel": "Review application",
       "tone": "info"
     },
     "applications.withdrawn": {
       "title": "Application withdrawn",
       "description": "An application was withdrawn.",
+      "actionLabel": "View run",
+      "tone": "neutral"
+    },
+    "applications.withdrawn_for_review": {
+      "title": "Application withdrawn",
+      "description": "An applicant withdrew their application from this run.",
       "actionLabel": "View run",
       "tone": "neutral"
     },

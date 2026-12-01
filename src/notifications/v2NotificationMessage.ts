@@ -22,6 +22,7 @@ import {
   getRecordValue,
 } from "./formatters/values.js";
 import { humanizeIdentifier, truncateForDiscord } from "./notificationText.js";
+import { getNotificationCopy } from "./notificationCopyCatalog.js";
 import type { NotificationDeliveryData } from "./types.js";
 
 type Options = { fullpartyWebBaseUrl: string };
@@ -39,8 +40,9 @@ type Context = {
   discordUrl: string | undefined;
 };
 
-// These layouts intentionally cover only the notification types approved in the workshop.
-const applicationStyles: Record<string, { color: number; title: string }> = {
+type ApplicationStyle = { color: number; title: string; reviewer?: boolean };
+
+const applicationStyles: Record<string, ApplicationStyle> = {
   "applications.cancelled": {
     color: 10991030,
     title: "Your application to this run has been Cancelled",
@@ -55,13 +57,23 @@ const applicationStyles: Record<string, { color: number; title: string }> = {
   },
   "applications.updated": {
     color: 2325220,
-    title: "Your application to this run has been Updated",
+    title: "Application updated",
+    reviewer: true,
   },
   "applications.withdrawn": {
     color: 10991030,
     title: "Your application to this run has been Withdrawn",
   },
-  "applications.new_for_review": { color: 33023, title: "New Application needs review" },
+  "applications.new_for_review": {
+    color: 33023,
+    title: "New Application needs review",
+    reviewer: true,
+  },
+  "applications.withdrawn_for_review": {
+    color: 10991030,
+    title: "Application withdrawn",
+    reviewer: true,
+  },
 };
 
 const assignmentTypes = new Set([
@@ -134,23 +146,20 @@ function createContext(data: NotificationDeliveryData, options: Options): Contex
     // An application's action URL can point at an account page instead of its run.
     runUrl:
       safeUrl(payload.run_url, options) ??
-      (!isApplication ||
-      data.notification.type === "applications.new_for_review" ||
-      isRunUrl(actionUrl)
-        ? actionUrl
-        : undefined),
+      (!isApplication || isRunUrl(actionUrl) ? actionUrl : undefined),
     discordUrl: safeUrl(payload.discord_url, options),
   };
 }
 
 function applicationMessage(
   context: Context,
-  style: { color: number; title: string },
+  style: ApplicationStyle,
 ): APIMessageTopLevelComponent[] {
   const { data, payload, options } = context;
-  const review = data.notification.type === "applications.new_for_review";
+  const review = style.reviewer === true;
   const body: APIComponentInContainer[] = [
     text(`## ${style.title}`),
+    ...(review ? [text(getNotificationCopy(data.notification.type).description)] : []),
     ...runHeader(context, false, true),
   ];
   if (review) {
@@ -172,17 +181,28 @@ function applicationMessage(
       );
     }
     const count = data.notification.params.count;
-    if (typeof count === "number" && Number.isFinite(count))
+    if (
+      data.notification.type === "applications.new_for_review" &&
+      typeof count === "number" &&
+      Number.isFinite(count)
+    )
       body.push(text(`**Applications waiting:** ${String(count)}`));
   }
   const components: APIMessageTopLevelComponent[] = [container(style.color, body)];
   const reason = first(data.notification.params.reason, payload.review_reason);
   if (reason) components.push(hostNote(reason));
-  const applicationUrl = safeUrl(payload.application_url, options) ?? context.actionUrl;
+  const applicationUrl = applicationLink(context);
   appendLinks(
     components,
     review
       ? [
+          [
+            "View Application",
+            data.notification.type === "applications.updated" &&
+            applicationUrl !== context.runUrl
+              ? applicationUrl
+              : undefined,
+          ],
           ["View Run", context.runUrl],
           ["View User Profile", safeUrl(payload.applicant_profile_url, options)],
         ]
@@ -546,6 +566,24 @@ function isPositionLabel(label: string): boolean {
 
 function first(...values: unknown[]): string | undefined {
   return values.map(getDisplayStringValue).find((value) => value !== undefined);
+}
+
+function applicationLink(context: Context): string | undefined {
+  const url =
+    safeUrl(context.payload.application_url, context.options) ?? context.actionUrl;
+  const applicationId = context.payload.application_id;
+  if (
+    context.data.notification.type !== "applications.updated" ||
+    !url ||
+    typeof applicationId !== "number" ||
+    !Number.isSafeInteger(applicationId) ||
+    applicationId <= 0
+  ) {
+    return url;
+  }
+  const target = new URL(url);
+  target.searchParams.set("application", String(applicationId));
+  return target.href;
 }
 
 function safeUrl(value: unknown, options: Options): string | undefined {
