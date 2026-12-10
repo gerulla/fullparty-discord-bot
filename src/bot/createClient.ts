@@ -1,7 +1,10 @@
 import { Client, Events, GatewayIntentBits, Partials, type Message } from "discord.js";
+import { randomUUID } from "node:crypto";
 
+import { handleDashboardPairingMessage } from "../admin/discordPairing.js";
 import { handleJsonPreviewMessage } from "../dev/jsonPreview.js";
 import { runReportedTask } from "../health/errorReporter.js";
+import { traceActivity } from "../lib/activityTrace.js";
 import { createInteractionHandler } from "../interactions/handleInteraction.js";
 import type { BotContext } from "./context.js";
 
@@ -39,7 +42,10 @@ export function createBotClient(context: BotContext): Client {
         discordGuildId: interaction.guildId ?? undefined,
         discordUserId: interaction.user.id,
       },
-      () => handleInteraction(interaction),
+      () =>
+        traceActivity(context.discordPairing ? randomUUID() : undefined, () =>
+          handleInteraction(interaction),
+        ),
     );
   });
   client.on(Events.MessageCreate, (message) => {
@@ -118,6 +124,10 @@ export function createBotClient(context: BotContext): Client {
 }
 
 async function handleMessageCreate(message: Message, context: BotContext): Promise<void> {
+  if (
+    await handleDashboardPairingMessage(message, context.discordPairing, context.logger)
+  )
+    return;
   if (await handleJsonPreviewMessage(message, context)) return;
 
   if (message.author.bot || message.content.trim().toLowerCase() !== "!token") {

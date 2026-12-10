@@ -1,6 +1,56 @@
 import type { DatabaseSync } from "node:sqlite";
 
 export function migrateAdminDatabase(database: DatabaseSync): void {
+  migrateInitialDatabase(database);
+  if (
+    database
+      .prepare("SELECT version FROM admin_schema_migrations WHERE version = 2")
+      .get()
+  )
+    return;
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    // Both services can start against the same WAL database.
+    if (
+      !database
+        .prepare("SELECT version FROM admin_schema_migrations WHERE version = 2")
+        .get()
+    ) {
+      database.exec(`
+        ALTER TABLE bot_events ADD COLUMN automation_job_id INTEGER;
+        ALTER TABLE dm_deliveries ADD COLUMN notification_delivery_id INTEGER;
+        ALTER TABLE dm_deliveries ADD COLUMN template_key TEXT;
+        ALTER TABLE dm_deliveries ADD COLUMN template_revision INTEGER;
+        ALTER TABLE dm_deliveries ADD COLUMN template_fallback INTEGER;
+        CREATE INDEX bot_events_job_idx ON bot_events(automation_job_id) WHERE automation_job_id IS NOT NULL;
+        CREATE INDEX dm_deliveries_status_time_idx ON dm_deliveries(status, occurred_at, id);
+      `);
+      for (const table of [
+        "bot_events",
+        "dm_deliveries",
+        "command_usages",
+        "guild_messages",
+        "automation_runs",
+      ]) {
+        database.exec(`
+          ALTER TABLE ${table} ADD COLUMN trace_id TEXT;
+          CREATE INDEX ${table}_trace_idx ON ${table}(trace_id, occurred_at, id) WHERE trace_id IS NOT NULL;
+        `);
+      }
+      database
+        .prepare(
+          "INSERT INTO admin_schema_migrations (version, applied_at) VALUES (2, ?)",
+        )
+        .run(new Date().toISOString());
+    }
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function migrateInitialDatabase(database: DatabaseSync): void {
   database.exec(
     "CREATE TABLE IF NOT EXISTS admin_schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
   );
@@ -152,7 +202,9 @@ export function migrateAdminDatabase(database: DatabaseSync): void {
     `);
 
     database
-      .prepare("INSERT INTO admin_schema_migrations (version, applied_at) VALUES (1, ?)")
+      .prepare(
+        "INSERT OR IGNORE INTO admin_schema_migrations (version, applied_at) VALUES (1, ?)",
+      )
       .run(new Date().toISOString());
     database.exec("COMMIT");
   } catch (error) {

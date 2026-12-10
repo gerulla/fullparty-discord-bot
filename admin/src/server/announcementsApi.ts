@@ -1,14 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   announcementBroadcastRequestSchema,
+  announcementRenderRequestSchema,
   announcementRequestSchema,
   type AnnouncementBatch,
   type AnnouncementOverview,
+  type AnnouncementRenderRequest,
 } from "../shared/announcements.js";
 
 export type AdminAnnouncements = {
   overview(): Promise<AnnouncementOverview>;
   getBatch(id: string): AnnouncementBatch | undefined;
+  render?(input: AnnouncementRenderRequest): Record<string, unknown>;
   preview(
     messageJson: string,
     requestId: string,
@@ -31,7 +34,7 @@ export class AdminAnnouncementError extends Error {
   }
 }
 
-// Called only after the enclosing admin API has authenticated the token.
+// The enclosing admin API authenticates the operator before entering these routes.
 export async function handleAnnouncementsRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -68,10 +71,12 @@ export async function handleAnnouncementsRequest(
     }
     if (
       request.method === "POST" &&
-      ["preview", "broadcast"].some((action) => url.pathname === `${base}/${action}`)
+      ["render", "preview", "broadcast"].some(
+        (action) => url.pathname === `${base}/${action}`,
+      )
     ) {
-      // Bearer authentication is not cookie-based. Also reject cross-site browser
-      // submissions; do not trust a forwarded Host or Origin to authorize requests.
+      // The standalone dashboard checks the configured origin before dispatch.
+      // Keep the cross-site check for requests through the legacy integration.
       if (request.headers["sec-fetch-site"] === "cross-site")
         throw new AdminAnnouncementError(
           403,
@@ -79,7 +84,24 @@ export async function handleAnnouncementsRequest(
           "Open the admin panel directly to send announcements.",
         );
       const input = await readInput(request);
-      if (url.pathname === `${base}/preview`) {
+      if (url.pathname === `${base}/render` && announcements.render) {
+        const command = announcementRenderRequestSchema.safeParse(input);
+        if (!command.success) {
+          const issue = command.error.issues[0];
+          const path = issue?.path.length ? issue.path.join(".") : "message";
+          throw new AdminAnnouncementError(
+            400,
+            "invalid_announcement_layout",
+            `Invalid announcement at ${path}: ${issue?.message ?? "check the draft"}.`,
+          );
+        }
+        send(response, 200, { data: announcements.render(command.data) });
+      } else if (url.pathname === `${base}/render`) {
+        send(response, 503, {
+          error: "announcement_render_unavailable",
+          message: "Announcement preview is not configured.",
+        });
+      } else if (url.pathname === `${base}/preview`) {
         const result = announcementRequestSchema.safeParse(input);
         if (!result.success) throw invalidInput();
         send(response, 200, {

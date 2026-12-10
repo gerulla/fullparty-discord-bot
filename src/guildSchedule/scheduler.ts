@@ -3,6 +3,14 @@ import type { BotContext } from "../bot/context.js";
 import { recordAdminGuildMessage } from "../admin/telemetryRecorder.js";
 import { FullpartyApiError } from "../fullparty/client.js";
 import { sendBotLogMessage } from "../guildAutomation/messages.js";
+import type { MessageCreateOptions } from "discord.js";
+import { scheduleWarningValues } from "../messageTemplates/defaults/schedule.js";
+import {
+  presentTemplate,
+  type TemplatePresentationPort,
+} from "../messageTemplates/presentation.js";
+import type { TemplateRevisionPlan } from "../messageTemplates/revisions.js";
+import { hookOutput } from "../messageTemplates/webhooks.js";
 import { isExpectedDiscordFailure, reportError } from "../health/errorReporter.js";
 import { recordFailureSafely, serializeFailureError } from "../health/failureReporter.js";
 import { getDiscordApiErrorCode, getErrorMessage } from "../lib/errors.js";
@@ -14,6 +22,7 @@ type SchedulerOptions = {
   context: BotContext;
   store: SqliteGuildScheduleStore;
   publisher: Pick<GuildSchedulePublisher, "replace">;
+  pinTemplates?: (plan: TemplateRevisionPlan) => TemplatePresentationPort;
   now?: () => Date;
 };
 
@@ -77,7 +86,9 @@ export class GuildScheduleScheduler {
 
   private async refresh(job: ScheduleJob): Promise<void> {
     const { store, publisher, context, client } = this.options;
-    store.markAttempt(job, this.now());
+    const plan = store.markAttempt(job, this.now());
+    if (!plan) return;
+    const templates = this.options.pinTemplates?.(plan);
     try {
       const messageId = await publisher.replace(
         job,
@@ -86,6 +97,7 @@ export class GuildScheduleScheduler {
           client.isReady() &&
           client.guilds.cache.has(job.guild_id) &&
           store.isCurrent(job),
+        templates,
       );
       if (!messageId) return;
       store.complete(job, messageId, this.now());
@@ -141,16 +153,29 @@ export class GuildScheduleScheduler {
       });
       if (job.last_error !== message && store.isCurrent(job)) {
         const settings = await context.guildSettings.get(job.guild_id);
+        if (!store.isCurrent(job)) return;
         await sendBotLogMessage(
           { client, context },
           settings.botLogChannelId,
-          {
-            content: `Automatic schedule refresh failed for <#${job.channel_id}>. ${expected ? "Check channel access and the FullParty server link in /setup." : "The failure has been recorded in the bot logs."} The bot will retry in one hour.`,
-            allowedMentions: { parse: [] },
-          },
+          presentTemplate(
+            templates ? { messageTemplates: templates } : context,
+            hookOutput.scheduleWarning,
+            buildScheduleRefreshWarning(job.channel_id, expected),
+            scheduleWarningValues(job.guild_id, job.channel_id, expected),
+          ),
           { discordGuildId: job.guild_id, messageType: "schedule_refresh_warning" },
         );
       }
     }
   }
+}
+
+export function buildScheduleRefreshWarning(
+  channelId: string,
+  expected: boolean,
+): MessageCreateOptions {
+  return {
+    content: `Automatic schedule refresh failed for <#${channelId}>. ${expected ? "Check channel access and the FullParty server link in /setup." : "The failure has been recorded in the bot logs."} The bot will retry in one hour.`,
+    allowedMentions: { parse: [] },
+  };
 }

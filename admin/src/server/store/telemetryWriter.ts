@@ -24,8 +24,8 @@ export class AdminTelemetryWriter {
             occurred_at,
             request_host,
             request_id,
-            status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, trace_id, automation_job_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -38,6 +38,8 @@ export class AdminTelemetryWriter {
         input.requestHost ?? null,
         input.requestId ?? null,
         input.status,
+        input.traceId ?? null,
+        input.automationJobId ?? null,
       );
 
     return Promise.resolve();
@@ -57,8 +59,8 @@ export class AdminTelemetryWriter {
             occurred_at,
             queued_at,
             sent_at,
-            status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, trace_id, notification_delivery_id, template_key, template_revision, template_fallback
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -72,6 +74,11 @@ export class AdminTelemetryWriter {
         input.queuedAt ?? null,
         input.sentAt ?? null,
         input.status,
+        input.traceId ?? null,
+        input.notificationDeliveryId ?? null,
+        input.templateKey ?? null,
+        input.templateRevision ?? null,
+        input.templateFallback === undefined ? null : Number(input.templateFallback),
       );
 
     return Promise.resolve();
@@ -88,8 +95,8 @@ export class AdminTelemetryWriter {
             duration_ms,
             error_code,
             occurred_at,
-            status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            status, trace_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -100,6 +107,7 @@ export class AdminTelemetryWriter {
         input.errorCode ?? null,
         input.occurredAt ?? new Date().toISOString(),
         input.status,
+        input.traceId ?? null,
       );
 
     return Promise.resolve();
@@ -117,8 +125,8 @@ export class AdminTelemetryWriter {
             message_id,
             message_type,
             occurred_at,
-            status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            status, trace_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -130,6 +138,7 @@ export class AdminTelemetryWriter {
         input.messageType,
         input.occurredAt ?? new Date().toISOString(),
         input.status,
+        input.traceId ?? null,
       );
 
     return Promise.resolve();
@@ -187,8 +196,8 @@ export class AdminTelemetryWriter {
             run_id,
             skipped_count,
             status,
-            success_count
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            success_count, trace_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -203,6 +212,7 @@ export class AdminTelemetryWriter {
         input.skippedCount ?? 0,
         input.status,
         input.successCount ?? 0,
+        input.traceId ?? null,
       );
 
     return Promise.resolve();

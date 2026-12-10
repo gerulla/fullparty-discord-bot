@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import {
   ChannelType,
   MessageFlags,
@@ -8,8 +9,12 @@ import {
 } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { FullpartyApiClient } from "../src/fullparty/client.js";
+import { migrateBotDatabase } from "../src/database/migrations.js";
 import { GuildSchedulePublisher } from "../src/guildSchedule/publisher.js";
 import type { ScheduleJob } from "../src/guildSchedule/store.js";
+import { TemplatePresentation } from "../src/messageTemplates/presentation.js";
+import { MessageTemplateStore } from "../src/messageTemplates/store.js";
+import { hookOutput } from "../src/messageTemplates/webhookKeys.js";
 import { messageText } from "./helpers/messages.js";
 
 function fixture() {
@@ -27,6 +32,7 @@ function fixture() {
     last_refreshed_at: "2026-09-10T12:00:00Z",
     last_attempt_at: null,
     last_error: null,
+    template_revisions_json: null,
     linked_at: "2026-09-01T12:00:00Z",
     schedule_format: "plain",
   };
@@ -105,6 +111,47 @@ function fixture() {
 }
 
 describe("automatic schedule publishing", () => {
+  it("uses the revision pinned by the scheduler even if a different layout is now live", async () => {
+    const f = fixture();
+    const database = new DatabaseSync(":memory:");
+    try {
+      migrateBotDatabase(database);
+      const store = new MessageTemplateStore(database);
+      const templates = new TemplatePresentation(store, {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      });
+      store.saveDraft(hookOutput.schedulePlain, 0, {
+        version: 1,
+        mode: "classic",
+        content: "Accepted schedule copy",
+        links: [],
+      });
+      store.publish(hookOutput.schedulePlain, 1, "operator");
+      const accepted = templates.capture([hookOutput.schedulePlain]);
+      store.saveDraft(hookOutput.schedulePlain, 2, {
+        version: 1,
+        mode: "classic",
+        content: "Newer schedule copy",
+        links: [],
+      });
+      store.publish(hookOutput.schedulePlain, 3, "operator");
+      await expect(
+        f.publisher.replace(f.job, () => true, templates.pinned(accepted)),
+      ).resolves.toBe("new-message");
+      expect(f.send.mock.calls[0]?.[0]).toMatchObject({
+        content: "Accepted schedule copy",
+        flags: MessageFlags.SuppressNotifications,
+        allowedMentions: { parse: [] },
+        enforceNonce: true,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   it("fetches first, deletes only the tracked own post, then sends a fresh plain summary without pings", async () => {
     const f = fixture();
     await expect(f.publisher.replace(f.job, () => true)).resolves.toBe("new-message");

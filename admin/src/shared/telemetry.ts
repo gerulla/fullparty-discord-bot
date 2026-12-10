@@ -32,6 +32,8 @@ export type AdminStore = {
 };
 
 export type AdminBotEventInput = {
+  traceId?: string | undefined;
+  automationJobId?: number | undefined;
   dataType?: string | undefined;
   discordGuildId?: string | undefined;
   discordUserId?: string | undefined;
@@ -44,6 +46,11 @@ export type AdminBotEventInput = {
 };
 
 export type AdminDmDeliveryInput = {
+  traceId?: string | undefined;
+  notificationDeliveryId?: number | undefined;
+  templateKey?: string | undefined;
+  templateRevision?: number | undefined;
+  templateFallback?: boolean | undefined;
   discordUserId: string;
   errorCode?: string | undefined;
   errorMessage?: string | undefined;
@@ -57,6 +64,7 @@ export type AdminDmDeliveryInput = {
 };
 
 export type AdminCommandUsageInput = {
+  traceId?: string | undefined;
   commandName: string;
   discordGuildId?: string | null | undefined;
   discordUserId?: string | undefined;
@@ -67,6 +75,7 @@ export type AdminCommandUsageInput = {
 };
 
 export type AdminGuildMessageInput = {
+  traceId?: string | undefined;
   channelId?: string | undefined;
   discordGuildId?: string | null | undefined;
   errorCode?: string | undefined;
@@ -88,6 +97,7 @@ export type AdminGuildRuntimeInput = {
 };
 
 export type AdminAutomationRunInput = {
+  traceId?: string | undefined;
   automationType: AdminAutomationRunType;
   discordGuildId?: string | undefined;
   durationMs?: number | undefined;
@@ -302,6 +312,7 @@ export type AdminDashboardMetrics = {
     failures24h: number;
     guildMessagesFailed24h: number;
     guildMessagesSent24h: number;
+    healthFailures24h: number;
   };
   trends: {
     daily7d: AdminMetricBucket[];

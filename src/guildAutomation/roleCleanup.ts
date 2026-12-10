@@ -1,5 +1,7 @@
 import type { GuildSettings } from "../guildSettings/types.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { guildRunVariables, hookOutput } from "../messageTemplates/webhooks.js";
 import { fetchGuildRole, fetchGuildRunReminderGuild } from "./discordGateway.js";
 import { sendBotLogMessage } from "./messages.js";
 import { buildRunRoleCleanupLogMessage } from "./presentation/cleanup.js";
@@ -13,6 +15,15 @@ export async function deleteRunRole(
   data: GuildRunCompletedData,
   settings: GuildSettings,
 ): Promise<RoleCleanupResult> {
+  const key =
+    data.type === "runs.cancelled" ? hookOutput.cancelled : hookOutput.completed;
+  const message = (result: RoleCleanupResult) =>
+    presentTemplate(
+      options.context,
+      key,
+      buildRunRoleCleanupLogMessage(data, result),
+      guildRunVariables(data, result),
+    );
   const baseResult: Pick<RoleCleanupResult, "discordGuildId" | "runId" | "type"> = {
     discordGuildId: data.discord_guild_id,
     runId: data.run_id,
@@ -34,11 +45,7 @@ export async function deleteRunRole(
       message: "Run role database is not configured.",
       severity: "error",
     });
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunRoleCleanupLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -56,11 +63,7 @@ export async function deleteRunRole(
       skippedReason: "run_role_mapping_not_found",
     };
 
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunRoleCleanupLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -112,11 +115,7 @@ export async function deleteRunRole(
     });
   }
 
-  await sendBotLogMessage(
-    options,
-    settings.botLogChannelId,
-    buildRunRoleCleanupLogMessage(data, result),
-  );
+  await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
   return result;
 }

@@ -1,0 +1,25 @@
+# Dashboard telemetry
+
+The administration service reads operational records from SQLite even when the Discord bot is offline. Counts describe what this installation recorded, not what the FullParty website or Discord believes happened. Restarts do not reset persisted counters. Historical records created before tracing was introduced may not have a correlation ID.
+
+| Metric or source           | Meaning                                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook requests           | Rows in `bot_events`, including healthchecks and repeated requests. Accepted means the bot handled or queued the request, not that any later Discord action succeeded. This is not a count of distinct FullParty events.                    |
+| Commands                   | Recorded slash command executions. Commands that fail in the handler are counted separately from successful executions.                                                                                                                     |
+| DMs sent / failed / queued | Observed delivery records in `dm_deliveries`. One logical delivery can have a queued row, several failed attempts, and a final sent row. These rows are not a denominator for unique-recipient delivery rates.                              |
+| Persisted DM queue         | `user_dm_jobs` rows awaiting a delivery result, including work delayed by per-user cooldowns. Retry scheduling is shown separately. Unknown means delivery could not be confirmed, not that the intended recipient received nothing.        |
+| Server messages            | Guild message delivery records. Sent and failed are distinct from deliberate skips. The DM and server message counts do not include isolated template test sends.                                                                           |
+| Automation results         | Per-operation outcomes for role assignment, nickname sync and cleanup. One webhook can produce multiple results. Partial or skipped results do not imply that the queue worker crashed.                                                     |
+| Worker jobs                | Durable guild reminder and cleanup queue records. A completed worker can have completed with partial automation results. Current queued/processing counts include scheduled retry jobs until they resume.                                   |
+| Failures                   | Persisted operator-facing failures. The health counter excludes expected failures flagged as non-health-impacting. The Failures page can filter both populations. Health transitions use the bot's own threshold and rolling health window. |
+| Server counts              | Latest observed bot memberships. Departed or not-yet-observed legacy records are excluded from the active fleet. Guild membership and FullParty linkage are separate facts.                                                                 |
+| Member counts              | Discord's reported total can include bots. The background adoption cache is scoped to linked guilds and excludes bots. The opt-in member directory is a separate short-lived view; it does not change the cache.                            |
+
+## Windows and links
+
+- Recent summary cards use a rolling 24-hour window. Daily charts use UTC calendar days; each point is that day's total, not a cumulative count. Hourly charts use UTC hours. The earliest or latest bucket can represent a partial period.
+- Failures reports both recorded failures and the health-impacting subset. The global activity chart counts all recorded failures; the server's health-failure series counts only records flagged to affect health.
+- List filters use rolling 24-hour, 7-day, or 30-day windows. Cursor pagination orders by timestamp and stable row ID so records with the same timestamp are not skipped. Time is displayed in the operator's browser locale.
+- A new event has an internal trace ID distinct from the FullParty request ID. The trace is persisted with queued work so restart and retry do not break it. Guild requests which reuse a durable job link to that exact job and do not claim a new execution. Related rows are shown only for persistent trace or job links, never inferred from recipient or timestamp proximity.
+- DM attempts display the published template revision when it was recorded. A built-in fallback is labelled separately. Private recipient IDs, message bodies, queue payloads and raw Discord request/response bodies do not belong in the activity explorer.
+- Console links open the retained archive with a trace search. They do not request old webhook bodies. An old operation may have no console data after the retention window.

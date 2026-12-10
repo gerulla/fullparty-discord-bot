@@ -1,5 +1,7 @@
 import type { GuildSettings } from "../guildSettings/types.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { guildRunVariables, hookOutput } from "../messageTemplates/webhooks.js";
 import {
   fetchGuildRole,
   fetchGuildRunReminderGuild,
@@ -34,6 +36,17 @@ export async function assignUpcomingRaiderRole(
 ): Promise<RoleAssignmentResult> {
   const discordUserIds = getRunReminderDiscordUserIds(data);
   const dryRun = processorOptions.dryRun === true;
+  const message = (result: RoleAssignmentResult) => {
+    const original = buildRunReminderRoleSyncLogMessage(data, result);
+    return dryRun
+      ? original
+      : presentTemplate(
+          options.context,
+          hookOutput.reminderRoles,
+          original,
+          guildRunVariables(data, result),
+        );
+  };
   const requestedUserCount = getRunReminderPlacedUserCount(data);
   const unresolvedPlacedUserCount = Math.max(
     0,
@@ -65,11 +78,7 @@ export async function assignUpcomingRaiderRole(
       skippedReason: "upcoming_raider_role_not_configured",
     };
 
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunReminderRoleSyncLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -91,11 +100,7 @@ export async function assignUpcomingRaiderRole(
       message: "Run role database is not configured.",
       severity: "error",
     });
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunReminderRoleSyncLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -110,11 +115,7 @@ export async function assignUpcomingRaiderRole(
       templateRoleId: templateSelection.roleId,
     };
 
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunReminderRoleSyncLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -127,11 +128,7 @@ export async function assignUpcomingRaiderRole(
       baseResult,
     );
 
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunReminderRoleSyncLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -173,11 +170,7 @@ export async function assignUpcomingRaiderRole(
         ),
         severity: "warn",
       });
-      await sendBotLogMessage(
-        options,
-        settings.botLogChannelId,
-        buildRunReminderRoleSyncLogMessage(data, result),
-      );
+      await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
       return result;
     }
@@ -241,11 +234,7 @@ export async function assignUpcomingRaiderRole(
     });
   }
 
-  await sendBotLogMessage(
-    options,
-    settings.botLogChannelId,
-    buildRunReminderRoleSyncLogMessage(data, result),
-  );
+  await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
   return result;
 }

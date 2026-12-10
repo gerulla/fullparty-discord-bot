@@ -1,4 +1,5 @@
 import { handleAdminUiRequest } from "@fullparty/admin";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -6,6 +7,7 @@ import { handleAdminApiRequest } from "../admin/integration.js";
 import { recordAdminBotEvent } from "../admin/telemetryRecorder.js";
 import { reportError, runReportedTask } from "../health/errorReporter.js";
 import { createHealthResponse } from "../health/healthService.js";
+import { activityTrace, traceActivity } from "../lib/activityTrace.js";
 import { dispatchEvent } from "./eventDispatcher.js";
 import {
   getAdminEventSubject,
@@ -17,7 +19,11 @@ import {
   writeEventConsoleLog,
   writeRejectedEventConsoleLog,
 } from "./eventLogging.js";
-import { integrationHealthcheckEvent, parseEvent } from "./eventSchemas.js";
+import {
+  integrationHealthcheckEvent,
+  parseEvent,
+  type FullpartyEvent,
+} from "./eventSchemas.js";
 import { handleHealthcheckRequest } from "./healthcheck.js";
 import { assertJsonContentType, parseJsonBody, readRawBody } from "./requestBody.js";
 import { handleError, sendJson } from "./response.js";
@@ -53,7 +59,13 @@ export function createWebhookServer(options: WebhookServerOptions) {
     void runReportedTask(
       options.context,
       { source: "webhook", action: "http_response" },
-      () => handleRequest(request, response, options),
+      () =>
+        traceActivity(
+          options.separateAdmin && request.url?.split("?")[0] === "/events"
+            ? randomUUID()
+            : undefined,
+          () => handleRequest(request, response, options),
+        ),
     );
   });
 }
@@ -81,24 +93,27 @@ async function handleRequest(
   let url = new URL("http://localhost");
   let eventLogWritten = false;
   let eventName: string | undefined;
+  let event: FullpartyEvent | undefined;
 
   try {
     url = new URL(request.url ?? "/", "http://localhost");
     if (
-      await handleAdminApiRequest(request, response, url, {
+      !options.separateAdmin &&
+      (await handleAdminApiRequest(request, response, url, {
         adminApiToken: options.adminApiToken,
         client: options.client,
         context: options.context,
         createHealth: () => createHealthResponse(options),
-      })
+      }))
     ) {
       return;
     }
 
     if (
-      await handleAdminUiRequest(request, response, url, {
+      !options.separateAdmin &&
+      (await handleAdminUiRequest(request, response, url, {
         adminUiRoot: options.adminUiRoot,
-      })
+      }))
     ) {
       return;
     }
@@ -107,10 +122,21 @@ async function handleRequest(
       sendJson(response, 200, await createHealthResponse(options));
       return;
     }
+    if (request.method === "GET" && url.pathname === "/ready" && options.readiness) {
+      const readiness = options.readiness();
+      sendJson(response, readiness.ready ? 200 : 503, readiness);
+      return;
+    }
 
     if (request.method === "GET" && url.pathname === "/events") {
       handleHealthcheckRequest(request, response, options);
-      writeEventConsoleLog(request, url, integrationHealthcheckEvent);
+      writeEventConsoleLog(
+        request,
+        url,
+        integrationHealthcheckEvent,
+        undefined,
+        options.context.logger,
+      );
       recordAdminBotEvent(options.context.adminStore, options.context.logger, {
         eventType: integrationHealthcheckEvent,
         occurredAt: new Date().toISOString(),
@@ -139,9 +165,15 @@ async function handleRequest(
     );
     const receivedPayload = parseJsonBody(rawBody);
     options.context.payloads.set(receivedPayload, "FullParty event payload");
-    const event = parseEvent(receivedPayload);
+    event = parseEvent(receivedPayload);
     eventName = event.event;
-    writeEventConsoleLog(request, url, event.event, getEventDataType(event));
+    writeEventConsoleLog(
+      request,
+      url,
+      event.event,
+      getEventDataType(event),
+      options.context.logger,
+    );
     eventLogWritten = true;
     const result = await dispatchEvent(event, options);
     recordAdminBotEvent(options.context.adminStore, options.context.logger, {
@@ -151,6 +183,9 @@ async function handleRequest(
       occurredAt: new Date().toISOString(),
       requestHost: getRequestHost(request),
       requestId: getRequestId(event),
+      ...(activityTrace() && typeof result.jobId === "number"
+        ? { automationJobId: result.jobId }
+        : {}),
       status: "accepted",
     });
 
@@ -162,12 +197,19 @@ async function handleRequest(
     });
   } catch (error) {
     if (url.pathname === "/events" && !eventLogWritten) {
-      writeRejectedEventConsoleLog(request, url, error);
+      writeRejectedEventConsoleLog(request, url, error, options.context.logger);
     }
 
     if (url.pathname === "/events") {
       recordWebhookFailure(options, request, url, error, eventName);
       recordAdminBotEvent(options.context.adminStore, options.context.logger, {
+        ...(event && activityTrace()
+          ? {
+              ...getAdminEventSubject(event, options.context),
+              requestId: getRequestId(event),
+              dataType: getEventDataType(event),
+            }
+          : {}),
         eventType: eventName ?? "unknown",
         occurredAt: new Date().toISOString(),
         requestHost: getRequestHost(request),

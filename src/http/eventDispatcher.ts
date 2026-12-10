@@ -33,6 +33,10 @@ import {
   createGuildSnapshotResult,
 } from "../guildIntegration/snapshotService.js";
 import { isRecord } from "../lib/valueReaders.js";
+import { getNotificationTemplateKey } from "../messageTemplates/catalogue.js";
+import { notificationVariables } from "../messageTemplates/notifications.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { accountWebhookVariables, hookOutput } from "../messageTemplates/webhooks.js";
 import { NotificationMessageService } from "../notifications/notificationMessageService.js";
 import { notificationDeliveryDataSchema } from "../notifications/types.js";
 import type { FullpartyEvent } from "./eventSchemas.js";
@@ -90,10 +94,15 @@ export async function dispatchEvent(
     return sendUserDm(
       options,
       data.discord_user_id,
-      createDiscordLoginMessage(
-        data.discord_app_install_url,
-        options.fullpartyWebBaseUrl,
-        data.account_settings_url,
+      presentTemplate(
+        options.context,
+        hookOutput.login,
+        createDiscordLoginMessage(
+          data.discord_app_install_url,
+          options.fullpartyWebBaseUrl,
+          data.account_settings_url,
+        ),
+        accountWebhookVariables(data, options.fullpartyWebBaseUrl),
       ),
       { eventType: event.event, notificationType: event.event },
     );
@@ -112,11 +121,16 @@ export async function dispatchEvent(
     return sendUserDm(
       options,
       discordUserId,
-      createUserConnectedMessage({
-        fullpartyWebBaseUrl: options.fullpartyWebBaseUrl,
-        accountSettingsUrl: data.account_settings_url,
-        ...(data.welcome_message ? { welcomeMessage: data.welcome_message } : {}),
-      }),
+      presentTemplate(
+        options.context,
+        hookOutput.connect,
+        createUserConnectedMessage({
+          fullpartyWebBaseUrl: options.fullpartyWebBaseUrl,
+          accountSettingsUrl: data.account_settings_url,
+          ...(data.welcome_message ? { welcomeMessage: data.welcome_message } : {}),
+        }),
+        accountWebhookVariables(data, options.fullpartyWebBaseUrl),
+      ),
       {
         eventType: event.event,
         notificationType: event.event,
@@ -131,11 +145,16 @@ export async function dispatchEvent(
     return sendUserDm(
       options,
       discordUserId,
-      createUserDisconnectedMessage({
-        fullpartyWebBaseUrl: options.fullpartyWebBaseUrl,
-        feedbackUrl: data.feedback_url,
-        disconnectGuideImageUrl: data.disconnect_guide_image_url,
-      }),
+      presentTemplate(
+        options.context,
+        hookOutput.disconnect,
+        createUserDisconnectedMessage({
+          fullpartyWebBaseUrl: options.fullpartyWebBaseUrl,
+          feedbackUrl: data.feedback_url,
+          disconnectGuideImageUrl: data.disconnect_guide_image_url,
+        }),
+        accountWebhookVariables(data, options.fullpartyWebBaseUrl),
+      ),
       {
         eventType: event.event,
         notificationType: event.event,
@@ -149,10 +168,16 @@ export async function dispatchEvent(
     const notificationMessageService = new NotificationMessageService({
       fullpartyWebBaseUrl: options.fullpartyWebBaseUrl,
     });
+    const original = notificationMessageService.createDmMessage(data);
     const result = await sendUserDm(
       options,
       discordUserId,
-      notificationMessageService.createDmMessage(data),
+      presentTemplate(
+        options.context,
+        getNotificationTemplateKey(data.notification.type),
+        original,
+        notificationVariables(data, options.fullpartyWebBaseUrl, original),
+      ),
       {
         eventType: event.event,
         notificationType: data.type,

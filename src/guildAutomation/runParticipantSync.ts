@@ -1,9 +1,11 @@
-import { PermissionFlagsBits } from "discord.js";
+import { PermissionFlagsBits, type MessageCreateOptions } from "discord.js";
 import { recordAdminAutomationRun } from "../admin/telemetryRecorder.js";
 import { isExpectedDiscordFailure } from "../health/errorReporter.js";
 import { recordFailureSafely, serializeFailureError } from "../health/failureReporter.js";
 import { HttpError } from "../http/httpError.js";
 import { getDiscordApiErrorCode, getErrorMessage } from "../lib/errors.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { hookOutput, participantVariables } from "../messageTemplates/webhooks.js";
 import { sendBotLogMessage } from "./messages.js";
 import { updateMemberNickname } from "./nicknameSync.js";
 import {
@@ -122,17 +124,28 @@ export async function syncRunParticipant(
   await sendBotLogMessage(
     options,
     settings.botLogChannelId,
-    {
-      content: [
-        `FullParty Run #${String(data.run_id)} participant sync for <@${data.discord_user_id}>: ${result.status}.`,
-        `Run role <@&${role.id}>: ${roleResult.status}.`,
-        `Nickname: ${nicknameResult.status}.`,
-      ].join("\n"),
-      allowedMentions: { parse: [] },
-    },
+    presentTemplate(
+      context,
+      hookOutput.participant,
+      buildRunParticipantSyncLogMessage(result),
+      participantVariables(result),
+    ),
     { discordGuildId: data.discord_guild_id, messageType: "run_participant_sync" },
   );
   return result;
+}
+
+export function buildRunParticipantSyncLogMessage(
+  result: RunParticipantSyncResult,
+): MessageCreateOptions {
+  return {
+    content: [
+      `FullParty Run #${String(result.runId)} participant sync for <@${result.discordUserId}>: ${result.status}.`,
+      `Run role <@&${result.roleId}>: ${result.role.status}.`,
+      `Nickname: ${result.nickname.status}.`,
+    ].join("\n"),
+    allowedMentions: { parse: [] },
+  };
 }
 
 async function performSyncStep(

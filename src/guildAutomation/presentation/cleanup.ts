@@ -8,12 +8,29 @@ import {
   createAutomationFailureSection,
   createRunCompletedFailureDetailsContext,
 } from "./failures.js";
-import { createAutomationV2Message } from "./v2.js";
+import { createAutomationV2Message, type AutomationV2Copy } from "./v2.js";
 
 export function buildRunRoleCleanupLogMessage(
   data: GuildRunCompletedData,
   result: RoleCleanupResult,
 ): MessageCreateOptions {
+  const copy = roleCleanupCopy(data, result);
+  return createAutomationV2Message({
+    ...copy,
+    failureDetailsId: createAutomationFailureDetailsId({
+      context: createRunCompletedFailureDetailsContext(data),
+      sections: [
+        createAutomationFailureSection("Run Role Cleanup Failures", copy.failures),
+      ],
+      title: "Run Role Cleanup Failure Details",
+    }),
+  });
+}
+
+export function roleCleanupCopy(
+  data: GuildRunCompletedData,
+  result: RoleCleanupResult,
+): AutomationV2Copy {
   const deletedRoleCount = result.deletedRoleCount;
   const failedRoleCount = result.failedRoleCount;
   const roleId = result.roleId;
@@ -39,20 +56,15 @@ export function buildRunRoleCleanupLogMessage(
         ? `The temporary run role was deleted after this run was ${data.type === "runs.cancelled" ? "cancelled" : "completed"}.`
         : "The temporary run role was already absent from Discord. Its stored mapping has been cleared.";
 
-  return createAutomationV2Message({
+  return {
     failureColor: status.color,
     description: createRunCompletedDescription(data),
-    failureDetailsId: createAutomationFailureDetailsId({
-      context: createRunCompletedFailureDetailsContext(data),
-      sections: [createAutomationFailureSection("Run Role Cleanup Failures", failures)],
-      title: "Run Role Cleanup Failure Details",
-    }),
     failures,
     note,
     runUrl: data.run_url,
     statistics: `### :fpatsymbol: Run Role\n${roleDetails}`,
     title: `:fpatsymbol: Run Role Cleanup - ${status.titleSuffix === "Complete" ? "Success" : status.titleSuffix}`,
-  });
+  };
 }
 
 type CleanupStatusInput = {

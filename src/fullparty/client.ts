@@ -66,8 +66,10 @@ export class FullpartyApiClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
-  public async health(): Promise<FullpartyHealthResponse | undefined> {
-    const response = await this.request("health");
+  public async health(
+    signal?: AbortSignal,
+  ): Promise<FullpartyHealthResponse | undefined> {
+    const response = await this.request("health", signal ? { signal } : {});
     return response === undefined ? undefined : healthResponseSchema.parse(response);
   }
 

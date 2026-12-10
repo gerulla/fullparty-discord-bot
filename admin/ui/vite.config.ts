@@ -12,9 +12,20 @@ export default defineConfig({
     },
   },
   root: fileURLToPath(new URL(".", import.meta.url)),
+  optimizeDeps: {
+    include: [
+      "vue3-apexcharts/core",
+      "apexcharts/core",
+      "apexcharts/bar",
+      "apexcharts/donut",
+      "apexcharts/line",
+      "apexcharts/features/keyboard",
+      "apexcharts/features/legend",
+    ],
+  },
   server: {
     proxy: {
-      "/admin/api": "http://127.0.0.1:3000",
+      "/admin/api": "http://127.0.0.1:3001",
     },
   },
 });

@@ -7,7 +7,6 @@ import type {
   AdminTelemetrySummary,
 } from "../../shared/telemetry.js";
 import {
-  createStatusFilter,
   createTelemetryFilter,
   formatBucketLabel,
   startOfUtcDay,
@@ -136,6 +135,9 @@ export class AdminMetricsQueries {
         guildMessagesSent24h: this.countSince("guild_messages", since24h, {
           status: "sent",
         }),
+        healthFailures24h: this.countSince("bot_failures", since24h, {
+          affectsHealth: true,
+        }),
       },
       trends: {
         daily7d: this.createMetricBuckets({
@@ -178,9 +180,9 @@ export class AdminMetricsQueries {
   private countSince(
     tableName: string,
     since: string,
-    filters: { status?: string | string[] } = {},
+    filters: Parameters<typeof createTelemetryFilter>[0] = {},
   ): number {
-    const { clause, parameters } = createStatusFilter(filters.status);
+    const { clause, parameters } = createTelemetryFilter(filters);
     const row = this.database
       .prepare(
         `

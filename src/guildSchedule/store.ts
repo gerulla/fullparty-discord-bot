@@ -2,6 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase } from "../database/sqlite.js";
 import type { GuildSettings } from "../guildSettings/types.js";
 import {
+  templateRevisionPlanSchema,
+  type TemplateRevisionPlan,
+} from "../messageTemplates/revisions.js";
+import {
   dayMs,
   getScheduleMode,
   scheduleIntervalDaysSchema,
@@ -24,6 +28,7 @@ export type ScheduleState = {
   last_refreshed_at: string | null;
   last_attempt_at: string | null;
   last_error: string | null;
+  template_revisions_json: string | null;
 };
 export type ScheduleJob = ScheduleState & {
   channel_id: string;
@@ -100,7 +105,8 @@ export function writeScheduleSettings(
       enabled = excluded.enabled, mode = excluded.mode,
       refresh_pending = excluded.refresh_pending, channel_id = excluded.channel_id,
       interval_days = excluded.interval_days, next_refresh_at = excluded.next_refresh_at,
-      revision = guild_schedule_refresh.revision + 1, last_error = NULL`,
+      revision = guild_schedule_refresh.revision + 1, last_error = NULL,
+      template_revisions_json = NULL`,
     )
     .run(
       next.guildId,
@@ -115,7 +121,10 @@ export function writeScheduleSettings(
 
 export class SqliteGuildScheduleStore {
   private readonly database;
-  public constructor(databasePath: string) {
+  public constructor(
+    databasePath: string,
+    private readonly captureTemplates: () => TemplateRevisionPlan = () => ({}),
+  ) {
     this.database = openSqliteDatabase(databasePath);
   }
 
@@ -160,23 +169,36 @@ export class SqliteGuildScheduleStore {
         .prepare(
           `
       UPDATE guild_schedule_refresh
-      SET refresh_pending = 1, next_refresh_at = ?, revision = revision + 1
+      SET refresh_pending = 1, next_refresh_at = ?, revision = revision + 1,
+        template_revisions_json = ?
       WHERE guild_id = ? AND mode = 'run_detection' AND channel_id IS NOT NULL
         AND EXISTS (SELECT 1 FROM guild_settings
           WHERE guild_settings.guild_id = guild_schedule_refresh.guild_id
             AND linked_at IS NOT NULL)
     `,
         )
-        .run(now.toISOString(), guildId).changes > 0
+        .run(now.toISOString(), JSON.stringify(this.captureTemplates()), guildId)
+        .changes > 0
     );
   }
 
-  public markAttempt(job: ScheduleJob, now: Date): void {
-    this.database
+  public markAttempt(job: ScheduleJob, now: Date): TemplateRevisionPlan | undefined {
+    // Event-driven jobs were pinned at acceptance. Timed jobs pin when first claimed.
+    const row = this.database
       .prepare(
-        "UPDATE guild_schedule_refresh SET last_attempt_at = ? WHERE guild_id = ? AND revision = ?",
+        `UPDATE guild_schedule_refresh
+        SET last_attempt_at = ?, template_revisions_json = COALESCE(template_revisions_json, ?)
+        WHERE guild_id = ? AND revision = ? AND mode != 'disabled'
+        RETURNING template_revisions_json`,
       )
-      .run(now.toISOString(), job.guild_id, job.revision);
+      .get(
+        now.toISOString(),
+        job.template_revisions_json ?? JSON.stringify(this.captureTemplates()),
+        job.guild_id,
+        job.revision,
+      );
+    if (!row) return undefined;
+    return decodeTemplatePlan(row.template_revisions_json);
   }
 
   public clearMessage(job: ScheduleJob): void {
@@ -195,7 +217,8 @@ export class SqliteGuildScheduleStore {
         `UPDATE guild_schedule_refresh SET message_id = ?, message_channel_id = ?,
       last_refreshed_at = ?, last_error = NULL,
       next_refresh_at = CASE WHEN revision = ? THEN ? ELSE next_refresh_at END,
-      refresh_pending = CASE WHEN revision = ? THEN 0 ELSE refresh_pending END
+      refresh_pending = CASE WHEN revision = ? THEN 0 ELSE refresh_pending END,
+      template_revisions_json = CASE WHEN revision = ? THEN NULL ELSE template_revisions_json END
       WHERE guild_id = ?`,
       )
       .run(
@@ -204,6 +227,7 @@ export class SqliteGuildScheduleStore {
         now.toISOString(),
         job.revision,
         new Date(now.getTime() + job.interval_days * dayMs).toISOString(),
+        job.revision,
         job.revision,
         job.guild_id,
       );
@@ -225,5 +249,14 @@ export class SqliteGuildScheduleStore {
 
   public close(): void {
     this.database.close();
+  }
+}
+
+function decodeTemplatePlan(input: unknown): TemplateRevisionPlan {
+  if (typeof input !== "string") return {};
+  try {
+    return templateRevisionPlanSchema.parse(JSON.parse(input));
+  } catch {
+    return {};
   }
 }

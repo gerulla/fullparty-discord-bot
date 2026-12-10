@@ -1,10 +1,14 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { AnnouncementOverview } from "../../../src/shared/contracts.js";
 import { AdminApiError, type AdminApiClient } from "../api/adminApiClient.js";
+import { useAnnouncementDraft } from "./useAnnouncementDraft.js";
 
 type AnnouncementApi = Pick<
   AdminApiClient,
-  "getAnnouncements" | "previewAnnouncement" | "broadcastAnnouncement"
+  | "getAnnouncements"
+  | "renderAnnouncement"
+  | "previewAnnouncement"
+  | "broadcastAnnouncement"
 >;
 type SendRequest = { messageJson: string; requestId: string };
 type BroadcastRequest = SendRequest & { targetsRevision: string };
@@ -12,10 +16,11 @@ type Confirmation = { messageJson: string; targetsRevision: string; count: numbe
 
 export function useAnnouncements(
   api: AnnouncementApi,
-  getToken: () => string,
+  hasSession: () => boolean,
   onUnauthorized: () => void,
 ) {
-  const announcementJson = ref("");
+  const draft = useAnnouncementDraft(api, hasSession, onUnauthorized);
+  const { parsedAnnouncement, currentMessage } = draft;
   const announcementOverview = ref<AnnouncementOverview | null>(null);
   const announcementError = ref("");
   const announcementNotice = ref("");
@@ -33,37 +38,6 @@ export function useAnnouncements(
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const parsedAnnouncement = computed(() => {
-    if (!announcementJson.value.trim()) return { messageJson: null, error: "" };
-    if (new TextEncoder().encode(announcementJson.value).byteLength > 64 * 1024) {
-      return { messageJson: null, error: "The message JSON must be 64 KiB or smaller." };
-    }
-    try {
-      const source = announcementJson.value
-        .trim()
-        .replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i, "$1");
-      const value: unknown = JSON.parse(source);
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return { messageJson: null, error: "Paste a Discord message JSON object." };
-      }
-      // JSON whitespace and property order do not create a new send operation.
-      return {
-        messageJson: JSON.stringify(value, (_key, entry: unknown) => {
-          if (entry === null || typeof entry !== "object" || Array.isArray(entry))
-            return entry;
-          return Object.fromEntries(
-            Object.entries(entry).sort(([left], [right]) => left.localeCompare(right)),
-          );
-        }),
-        error: "",
-      };
-    } catch (error) {
-      return {
-        messageJson: null,
-        error: error instanceof Error ? error.message : "Invalid JSON.",
-      };
-    }
-  });
   const announcementReadyCount = computed(
     () =>
       announcementOverview.value?.targets.filter((target) => target.status === "ready")
@@ -98,12 +72,12 @@ export function useAnnouncements(
   }
 
   async function readAnnouncements(): Promise<boolean> {
-    if (readRequest || !getToken()) return false;
+    if (readRequest || !hasSession()) return false;
     const controller = new AbortController();
     readRequest = controller;
     isAnnouncementLoading.value = true;
     try {
-      const response = await api.getAnnouncements(getToken(), controller.signal);
+      const response = await api.getAnnouncements(controller.signal);
       if (controller.signal.aborted) return false;
       announcementOverview.value = response.data;
       const confirmation = announcementConfirmation.value;
@@ -128,10 +102,11 @@ export function useAnnouncements(
   }
 
   async function sendAnnouncementPreview(): Promise<void> {
-    const messageJson = parsedAnnouncement.value.messageJson;
+    const messageJson = parsedAnnouncement.value.messageJson ?? (await currentMessage());
     if (
       !messageJson ||
-      !getToken() ||
+      messageJson !== parsedAnnouncement.value.messageJson ||
+      !hasSession() ||
       announcementAction.value ||
       !announcementOverview.value?.previewRecipientId
     )
@@ -147,11 +122,11 @@ export function useAnnouncements(
     };
     pendingPreviews.set(messageJson, body);
     try {
-      await api.previewAnnouncement(getToken(), body, controller.signal);
+      await api.previewAnnouncement(body, controller.signal);
       if (controller.signal.aborted) return;
       pendingPreviews.delete(messageJson);
       announcementPreviewRetry.value = null;
-      announcementNotice.value = "Preview sent to your Discord DMs.";
+      announcementNotice.value = "Preview sent to the configured bot owner's DMs.";
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof AdminApiError) {
@@ -179,8 +154,15 @@ export function useAnnouncements(
   }
 
   async function prepareAnnouncementBroadcast(): Promise<void> {
-    const messageJson = parsedAnnouncement.value.messageJson;
-    if (!messageJson || announcementAction.value || announcementAlreadySent.value) return;
+    // Review may wait for a live destination snapshot, but must never pick up a newer draft.
+    const messageJson = parsedAnnouncement.value.messageJson ?? (await currentMessage());
+    if (
+      !messageJson ||
+      messageJson !== parsedAnnouncement.value.messageJson ||
+      announcementAction.value ||
+      announcementAlreadySent.value
+    )
+      return;
     announcementError.value = "";
     announcementNotice.value = "";
     if (!(await refreshAnnouncements())) return;
@@ -198,7 +180,7 @@ export function useAnnouncements(
     const confirmation = announcementConfirmation.value;
     if (
       !confirmation ||
-      !getToken() ||
+      !hasSession() ||
       announcementAction.value ||
       announcementAlreadySent.value
     )
@@ -220,11 +202,7 @@ export function useAnnouncements(
     };
     pendingBroadcasts.set(body.messageJson, body);
     try {
-      const response = await api.broadcastAnnouncement(
-        getToken(),
-        body,
-        controller.signal,
-      );
+      const response = await api.broadcastAnnouncement(body, controller.signal);
       if (controller.signal.aborted) return;
       acceptedBroadcasts.value.add(body.messageJson);
       pendingBroadcasts.delete(body.messageJson);
@@ -300,7 +278,7 @@ export function useAnnouncements(
     writeRequest?.abort();
     writeRequest = undefined;
     announcementAction.value = null;
-    announcementJson.value = "";
+    draft.clearDraft();
     announcementOverview.value = null;
     announcementError.value = "";
     announcementNotice.value = "";
@@ -311,13 +289,13 @@ export function useAnnouncements(
     pendingBroadcasts.clear();
   }
 
-  watch(announcementJson, () => {
+  watch(draft.draftKey, () => {
     announcementConfirmation.value = null;
     announcementPreviewRetry.value = null;
   });
   onBeforeUnmount(clear);
   return {
-    announcementJson,
+    ...draft,
     announcementOverview,
     announcementError,
     announcementNotice,
@@ -325,7 +303,6 @@ export function useAnnouncements(
     announcementAction,
     announcementConfirmation,
     announcementPreviewRetry,
-    parsedAnnouncement,
     announcementReadyCount,
     announcementSkippedCount,
     announcementAlreadySent,

@@ -1,5 +1,7 @@
 import type { GuildSettings } from "../guildSettings/types.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { guildRunVariables, hookOutput } from "../messageTemplates/webhooks.js";
 import {
   fetchGuildRunReminderGuild,
   getCurrentNickname,
@@ -29,6 +31,13 @@ export async function syncRunReminderNicknames(
   data: GuildRunReminderData,
   settings: GuildSettings,
 ): Promise<NicknameSyncResult> {
+  const message = (result: NicknameSyncResult) =>
+    presentTemplate(
+      options.context,
+      hookOutput.reminderNicknames,
+      buildRunReminderNicknameSyncLogMessage(data, result),
+      guildRunVariables(data, result),
+    );
   const targets = getRunReminderNicknameTargets(data);
   const requestedUserCount = getRunReminderPlacedUserCount(data);
   const missingTargetCount = Math.max(0, requestedUserCount - targets.length);
@@ -61,11 +70,7 @@ export async function syncRunReminderNicknames(
       nicknameSyncedUserCount: 0,
     };
 
-    await sendBotLogMessage(
-      options,
-      settings.botLogChannelId,
-      buildRunReminderNicknameSyncLogMessage(data, result),
-    );
+    await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
     return result;
   }
@@ -139,11 +144,7 @@ export async function syncRunReminderNicknames(
     });
   }
 
-  await sendBotLogMessage(
-    options,
-    settings.botLogChannelId,
-    buildRunReminderNicknameSyncLogMessage(data, result),
-  );
+  await sendBotLogMessage(options, settings.botLogChannelId, message(result));
 
   return result;
 }

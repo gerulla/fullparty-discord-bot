@@ -2,6 +2,9 @@ import type { MessageCreateOptions } from "discord.js";
 import { z } from "zod";
 import { HttpError } from "../http/httpError.js";
 import type { WebhookServerOptions } from "../http/types.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { reportColors } from "../messageTemplates/defaults/report.js";
+import { hookOutput, reportVariables } from "../messageTemplates/webhooks.js";
 import { sendUserDm } from "./deliveryService.js";
 
 export const adminReportEvent = "discord.admin.report";
@@ -18,14 +21,7 @@ export const adminReportDataSchema = z.object({
     .optional(),
 });
 
-type AdminReportData = z.infer<typeof adminReportDataSchema>;
-
-const severityColors: Record<AdminReportData["severity"], number> = {
-  info: 0x3b82f6,
-  warning: 0xf59e0b,
-  error: 0xd83c3e,
-  critical: 0x991b1b,
-};
+export type AdminReportData = z.infer<typeof adminReportDataSchema>;
 
 export async function sendAdminReport(
   options: Pick<WebhookServerOptions, "client" | "context">,
@@ -40,21 +36,31 @@ export async function sendAdminReport(
     );
   }
 
-  return sendUserDm(options, discordUserId, createAdminReportMessage(data), {
+  const now = new Date();
+  const message = presentTemplate(
+    options.context,
+    hookOutput.report,
+    createAdminReportMessage(data, now),
+    reportVariables(data, now),
+  );
+  return sendUserDm(options, discordUserId, message, {
     eventType: adminReportEvent,
     notificationType: `admin.report.${data.severity}`,
   });
 }
 
-function createAdminReportMessage(data: AdminReportData): MessageCreateOptions {
+export function createAdminReportMessage(
+  data: AdminReportData,
+  now = new Date(),
+): MessageCreateOptions {
   return {
     embeds: [
       {
         title: data.title,
         description: data.message,
-        color: severityColors[data.severity],
+        color: reportColors[data.severity],
         footer: { text: `FullParty admin report • ${data.severity.toUpperCase()}` },
-        timestamp: new Date().toISOString(),
+        timestamp: now.toISOString(),
         ...(data.url ? { url: data.url } : {}),
       },
     ],

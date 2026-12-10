@@ -7,6 +7,12 @@ import type {
 } from "@fullparty/admin";
 import type { BotContext } from "../bot/context.js";
 import { bestEffort } from "../lib/bestEffort.js";
+import { activityTrace } from "../lib/activityTrace.js";
+
+function withTrace<T extends { traceId?: string | undefined }>(input: T): T {
+  const traceId = input.traceId ?? activityTrace();
+  return traceId ? { ...input, traceId } : input;
+}
 
 export function recordAdminBotEvent(
   store: AdminStore | undefined,
@@ -14,7 +20,7 @@ export function recordAdminBotEvent(
   input: AdminBotEventInput,
 ): void {
   bestEffort(logger, "Unable to record admin bot event telemetry.", () =>
-    store?.recordBotEvent(input),
+    store?.recordBotEvent(withTrace(input)),
   );
 }
 
@@ -24,7 +30,7 @@ export function recordAdminDmDelivery(
   input: AdminDmDeliveryInput,
 ): void {
   bestEffort(logger, "Unable to record admin DM telemetry.", () =>
-    store?.recordDmDelivery(input),
+    store?.recordDmDelivery(withTrace(input)),
   );
 }
 
@@ -34,7 +40,7 @@ export function recordAdminAutomationRun(
   input: AdminAutomationRunInput,
 ): void {
   bestEffort(logger, "Unable to record admin automation telemetry.", () =>
-    store?.recordAutomationRun(input),
+    store?.recordAutomationRun(withTrace(input)),
   );
 }
 
@@ -44,6 +50,6 @@ export function recordAdminGuildMessage(
   input: AdminGuildMessageInput,
 ): void {
   bestEffort(logger, "Unable to record admin guild message telemetry.", () =>
-    store?.recordGuildMessage(input),
+    store?.recordGuildMessage(withTrace(input)),
   );
 }

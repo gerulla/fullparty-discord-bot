@@ -1,4 +1,5 @@
 import { serializeLogValue } from "./serialization.js";
+import { activityTrace } from "./activityTrace.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -18,8 +19,10 @@ const levelRank: Record<LogLevel, number> = {
   error: 40,
 };
 
-export function createLogger(minimumLevel: LogLevel = "info"): Logger {
-  const shouldWrite = (level: LogLevel) => levelRank[level] >= levelRank[minimumLevel];
+export function createLogger(minimumLevel: LogLevel | (() => LogLevel) = "info"): Logger {
+  const shouldWrite = (level: LogLevel) =>
+    levelRank[level] >=
+    levelRank[typeof minimumLevel === "function" ? minimumLevel() : minimumLevel];
 
   const write = (level: LogLevel, message: string, meta?: LogMetadata) => {
     if (!shouldWrite(level)) {
@@ -30,11 +33,9 @@ export function createLogger(minimumLevel: LogLevel = "info"): Logger {
       level,
       message,
       timestamp: new Date().toISOString(),
-      ...(meta instanceof Error
-        ? { error: serializeLogValue(meta) }
-        : meta
-          ? { meta: serializeLogValue(meta) }
-          : {}),
+      ...(meta instanceof Error ? { error: serializeLogValue(meta) } : {}),
+      ...(meta && !(meta instanceof Error) ? { meta: serializeLogValue(meta) } : {}),
+      ...(activityTrace() ? { traceId: activityTrace() } : {}),
     };
 
     const output = JSON.stringify(entry);

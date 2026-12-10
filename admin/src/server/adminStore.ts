@@ -107,6 +107,11 @@ export class SqliteAdminStore implements AdminStore {
   ): ReturnType<AdminGuildQueries["getGuildDashboards"]> {
     return this.adminGuildQueries.getGuildDashboards(...args);
   }
+  public getGuildDashboard(
+    ...args: Parameters<AdminGuildQueries["getGuildDashboard"]>
+  ): ReturnType<AdminGuildQueries["getGuildDashboard"]> {
+    return this.adminGuildQueries.getGuildDashboard(...args);
+  }
   public close(): void {
     this.database.close();
   }

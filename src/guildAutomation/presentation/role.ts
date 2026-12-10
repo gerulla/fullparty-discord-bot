@@ -17,7 +17,11 @@ import {
   createFailuresField,
   createUnlinkedPlacedUsersSection,
 } from "./failures.js";
-import { createAutomationV2Message, createAutomationV2RunDescription } from "./v2.js";
+import {
+  createAutomationV2Message,
+  createAutomationV2RunDescription,
+  type AutomationV2Copy,
+} from "./v2.js";
 
 export function buildRunReminderRoleSyncLogMessage(
   data: GuildRunReminderData,
@@ -26,7 +30,27 @@ export function buildRunReminderRoleSyncLogMessage(
   if (result.roleDryRun) {
     return buildLegacyRoleSyncLogMessage(data, result);
   }
+  const copy = roleAssignmentCopy(data, result);
+  return createAutomationV2Message({
+    ...copy,
+    failureDetailsId: createAutomationFailureDetailsId({
+      context: createAutomationFailureDetailsContext(data),
+      sections: [
+        createAutomationFailureSection("Role Assignment Failures", copy.failures),
+        createUnlinkedPlacedUsersSection(
+          data,
+          getRunReminderUnlinkedPlacedUserCount(data),
+        ),
+      ],
+      title: "Role Assignment Failure Details",
+    }),
+  });
+}
 
+export function roleAssignmentCopy(
+  data: GuildRunReminderData,
+  result: RoleAssignmentResult,
+): AutomationV2Copy {
   const { assignedUserCount, failedUserCount, requestedUserCount, skippedReason } =
     result;
   const status = getRoleSyncStatus({
@@ -58,30 +82,19 @@ export function buildRunReminderRoleSyncLogMessage(
       ? `${status.titleSuffix === "Failed" ? `${result.roleId ? "The run role is ready, but no users could be assigned." : "No users could be assigned a run role."} Check the failure details.` : "Some role assignments failed."} Common causes: user left the server, missing bot permissions, role hierarchy, or Discord API limits.`
       : `${requestedUserCount > 0 ? `All ${String(assignedUserCount)} ${formatPlural(assignedUserCount, "user")} ${assignedUserCount === 1 ? "was" : "were"} assigned the run role.` : "No users required role assignment."}${result.roleId ? (result.createdRunRole ? " A new role was created for this run." : " The existing run role was reused.") : ""}`;
 
-  return createAutomationV2Message({
+  return {
     description: createAutomationV2RunDescription(
       data,
       requestedUserCount,
       skippedReason,
     ),
     failureColor: status.color,
-    failureDetailsId: createAutomationFailureDetailsId({
-      context: createAutomationFailureDetailsContext(data),
-      sections: [
-        createAutomationFailureSection("Role Assignment Failures", failures),
-        createUnlinkedPlacedUsersSection(
-          data,
-          getRunReminderUnlinkedPlacedUserCount(data),
-        ),
-      ],
-      title: "Role Assignment Failure Details",
-    }),
     failures,
     note,
     runUrl: data.run_url,
     statistics,
     title: `:fpatsymbol: Role Assignment - ${status.titleSuffix === "Complete" ? "Success" : status.titleSuffix}`,
-  });
+  };
 }
 
 // Dry-run logs have no approved V2 design yet.

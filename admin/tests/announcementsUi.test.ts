@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRenderer, nextTick } from "vue";
 import type { AnnouncementOverview, AnnouncementBatch } from "../src/shared/contracts.js";
+import { announcementRenderResponseSchema } from "../src/shared/announcements.js";
 import { AdminApiClient, AdminApiError } from "../ui/src/api/adminApiClient.js";
 import { useAnnouncements } from "../ui/src/composables/useAnnouncements.js";
 
@@ -56,6 +57,22 @@ function setup() {
     getAnnouncements: vi
       .fn<AdminApiClient["getAnnouncements"]>()
       .mockImplementation(() => Promise.resolve({ data: structuredClone(overview) })),
+    renderAnnouncement: vi
+      .fn<AdminApiClient["renderAnnouncement"]>()
+      .mockImplementation((input) => {
+        if (input.mode === "visual")
+          return Promise.resolve({ data: { content: "Rendered visual" } });
+        const source = input.messageJson
+          .trim()
+          .replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/iu, "$1");
+        const value: unknown = JSON.parse(source);
+        const { data } = announcementRenderResponseSchema.parse({ data: value });
+        return Promise.resolve({
+          data: Object.fromEntries(
+            Object.entries(data).sort(([a], [b]) => a.localeCompare(b)),
+          ),
+        });
+      }),
     previewAnnouncement: vi
       .fn<AdminApiClient["previewAnnouncement"]>()
       .mockResolvedValue({ data: { messageId: "preview-one", discordUserId: "owner" } }),
@@ -67,7 +84,7 @@ function setup() {
   let state!: ReturnType<typeof useAnnouncements>;
   const app = renderer.createApp({
     setup() {
-      state = useAnnouncements(api, () => "admin-token", unauthorized);
+      state = useAnnouncements(api, () => true, unauthorized);
       return () => null;
     },
   });
@@ -75,6 +92,7 @@ function setup() {
   unmounts.push(() => {
     app.unmount();
   });
+  state.announcementMode.value = "source";
   state.announcementJson.value = '{"content":"Hello"}';
   return { api, state, unauthorized, app };
 }
@@ -100,12 +118,11 @@ describe("announcement composer", () => {
     expect(api.broadcastAnnouncement).not.toHaveBeenCalled();
     await state.confirmAnnouncementBroadcast();
     expect(api.broadcastAnnouncement).toHaveBeenCalledTimes(1);
-    expect(required(api.broadcastAnnouncement.mock.calls[0])[0]).toBe("admin-token");
-    expect(required(api.broadcastAnnouncement.mock.calls[0])[1]).toMatchObject({
+    expect(required(api.broadcastAnnouncement.mock.calls[0])[0]).toMatchObject({
       messageJson: '{"content":"Hello"}',
       targetsRevision: "revision-one",
     });
-    expect(required(api.broadcastAnnouncement.mock.calls[0])[1].requestId).toMatch(
+    expect(required(api.broadcastAnnouncement.mock.calls[0])[0].requestId).toMatch(
       /^[a-f\d-]{36}$/,
     );
     expect(state.announcementAlreadySent.value).toBe(true);
@@ -132,6 +149,7 @@ describe("announcement composer", () => {
 
   it("waits for an in-flight destination refresh and allows cancelling without sending", async () => {
     const { api, state } = setup();
+    await state.currentMessage();
     let resolve!: (value: { data: AnnouncementOverview }) => void;
     api.getAnnouncements.mockImplementationOnce(
       () =>
@@ -157,13 +175,13 @@ describe("announcement composer", () => {
     );
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
-    const first = required(api.broadcastAnnouncement.mock.calls[0])[1];
+    const first = required(api.broadcastAnnouncement.mock.calls[0])[0];
     api.getAnnouncements.mockResolvedValue({
       data: { ...overview, targetsRevision: "revision-two" },
     });
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
-    expect(required(api.broadcastAnnouncement.mock.calls[1])[1]).toEqual(first);
+    expect(required(api.broadcastAnnouncement.mock.calls[1])[0]).toEqual(first);
   });
 
   it("retains an uncertain request when switching to another draft and back", async () => {
@@ -174,14 +192,14 @@ describe("announcement composer", () => {
     state.announcementJson.value = '{"content":"Hello","flags":0}';
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
-    const first = required(api.broadcastAnnouncement.mock.calls[0])[1];
+    const first = required(api.broadcastAnnouncement.mock.calls[0])[0];
     state.announcementJson.value = '{"content":"Different"}';
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
     state.announcementJson.value = '```json\n{ "flags": 0, "content": "Hello" }\n```';
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
-    expect(required(api.broadcastAnnouncement.mock.calls[2])[1]).toEqual(first);
+    expect(required(api.broadcastAnnouncement.mock.calls[2])[0]).toEqual(first);
   });
 
   it("requires fresh confirmation after a definitive changed-target rejection", async () => {
@@ -194,8 +212,8 @@ describe("announcement composer", () => {
     expect(state.announcementConfirmation.value).toBeNull();
     await state.prepareAnnouncementBroadcast();
     await state.confirmAnnouncementBroadcast();
-    expect(required(api.broadcastAnnouncement.mock.calls[1])[1].requestId).not.toBe(
-      required(api.broadcastAnnouncement.mock.calls[0])[1].requestId,
+    expect(required(api.broadcastAnnouncement.mock.calls[1])[0].requestId).not.toBe(
+      required(api.broadcastAnnouncement.mock.calls[0])[0].requestId,
     );
   });
 
@@ -207,13 +225,13 @@ describe("announcement composer", () => {
     );
     await state.sendAnnouncementPreview();
     await state.sendAnnouncementPreview();
-    expect(required(api.previewAnnouncement.mock.calls[1])[1]).toEqual(
-      required(api.previewAnnouncement.mock.calls[0])[1],
+    expect(required(api.previewAnnouncement.mock.calls[1])[0]).toEqual(
+      required(api.previewAnnouncement.mock.calls[0])[0],
     );
     expect(state.announcementNotice.value).toContain("Preview sent");
     await state.sendAnnouncementPreview();
-    expect(required(api.previewAnnouncement.mock.calls[2])[1].requestId).not.toBe(
-      required(api.previewAnnouncement.mock.calls[0])[1].requestId,
+    expect(required(api.previewAnnouncement.mock.calls[2])[0].requestId).not.toBe(
+      required(api.previewAnnouncement.mock.calls[0])[0].requestId,
     );
   });
 
@@ -227,8 +245,8 @@ describe("announcement composer", () => {
     expect(state.announcementPreviewRetry.value).toBe("unknown");
     expect(api.previewAnnouncement).toHaveBeenCalledTimes(1);
     await state.startNewAnnouncementPreview();
-    expect(required(api.previewAnnouncement.mock.calls[1])[1].requestId).not.toBe(
-      required(api.previewAnnouncement.mock.calls[0])[1].requestId,
+    expect(required(api.previewAnnouncement.mock.calls[1])[0].requestId).not.toBe(
+      required(api.previewAnnouncement.mock.calls[0])[0].requestId,
     );
   });
 
@@ -262,7 +280,7 @@ describe("announcement composer", () => {
         }),
     );
     const read = state.refreshAnnouncements();
-    const signal = required(api.getAnnouncements.mock.lastCall)[1];
+    const signal = required(api.getAnnouncements.mock.lastCall)[0];
     state.clear();
     expect(signal?.aborted).toBe(true);
     resolve({ data: overview });
@@ -275,6 +293,7 @@ describe("announcement composer", () => {
   it("cleans up a pending send on logout without displaying its late result", async () => {
     const { api, state } = setup();
     await state.refreshAnnouncements();
+    await state.currentMessage();
     let resolve!: (value: { data: { messageId: string; discordUserId: string } }) => void;
     api.previewAnnouncement.mockImplementationOnce(
       () =>
@@ -284,7 +303,7 @@ describe("announcement composer", () => {
     );
     const send = state.sendAnnouncementPreview();
     state.clear();
-    expect(required(api.previewAnnouncement.mock.lastCall)[2]?.aborted).toBe(true);
+    expect(required(api.previewAnnouncement.mock.lastCall)[1]?.aborted).toBe(true);
     resolve({ data: { messageId: "late", discordUserId: "owner" } });
     await send;
     expect(state.announcementNotice.value).toBe("");
@@ -299,6 +318,54 @@ describe("announcement composer", () => {
     await state.refreshAnnouncements();
     expect(unauthorized).toHaveBeenCalledOnce();
   });
+
+  it("keeps independent drafts and queues only the previewed message after confirmation", async () => {
+    const { api, state } = setup();
+    state.announcementMode.value = "classic";
+    state.announcementClassic.value.content = "Visual draft";
+    expect(await state.currentMessage()).toBe('{"content":"Rendered visual"}');
+    expect(api.broadcastAnnouncement).not.toHaveBeenCalled();
+    expect(api.previewAnnouncement).not.toHaveBeenCalled();
+    await state.prepareAnnouncementBroadcast();
+    state.announcementMode.value = "source";
+    await state.confirmAnnouncementBroadcast();
+    expect(api.broadcastAnnouncement).not.toHaveBeenCalled();
+    expect(state.announcementJson.value).toBe('{"content":"Hello"}');
+    state.announcementMode.value = "classic";
+    expect(state.announcementClassic.value.content).toBe("Visual draft");
+    await state.prepareAnnouncementBroadcast();
+    await state.confirmAnnouncementBroadcast();
+    expect(required(api.broadcastAnnouncement.mock.lastCall)[0].messageJson).toBe(
+      '{"content":"Rendered visual"}',
+    );
+  });
+
+  it("ignores stale previews and does not send an invalid draft", async () => {
+    const { api, state } = setup();
+    let resolve!: (value: { data: Record<string, unknown> }) => void;
+    api.renderAnnouncement.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const earlier = state.currentMessage();
+    const signal = required(api.renderAnnouncement.mock.lastCall)[1];
+    state.announcementJson.value = '{"content":"Invalid"}';
+    api.renderAnnouncement.mockRejectedValue(
+      new AdminApiError("Invalid draft", 400, "invalid_announcement"),
+    );
+    await state.prepareAnnouncementBroadcast();
+    expect(state.parsedAnnouncement.value.error).toBe("Invalid draft");
+    expect(signal?.aborted).toBe(true);
+    resolve({ data: { content: "Old preview" } });
+    await expect(earlier).resolves.toBeNull();
+    await state.sendAnnouncementPreview();
+    await state.confirmAnnouncementBroadcast();
+    expect(api.getAnnouncements).not.toHaveBeenCalled();
+    expect(api.broadcastAnnouncement).not.toHaveBeenCalled();
+    expect(api.previewAnnouncement).not.toHaveBeenCalled();
+  });
 });
 
 describe("announcement API client", () => {
@@ -312,7 +379,7 @@ describe("announcement API client", () => {
       requestId: "request-id",
       targetsRevision: "revision-one",
     };
-    await expect(api.broadcastAnnouncement("admin-token", body)).resolves.toEqual({
+    await expect(api.broadcastAnnouncement(body)).resolves.toEqual({
       data: batch,
     });
     expect(fetcher).toHaveBeenCalledWith(
@@ -321,9 +388,9 @@ describe("announcement API client", () => {
         method: "POST",
         body: JSON.stringify(body),
         redirect: "error",
+        credentials: "same-origin",
         headers: {
           accept: "application/json",
-          authorization: "Bearer admin-token",
           "content-type": "application/json",
         },
       }),
@@ -340,7 +407,7 @@ describe("announcement API client", () => {
       ),
     );
     await expect(
-      api.broadcastAnnouncement("admin-token", {
+      api.broadcastAnnouncement({
         messageJson: "{}",
         requestId: "id",
         targetsRevision: "revision",

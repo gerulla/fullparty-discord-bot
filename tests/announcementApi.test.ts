@@ -9,6 +9,8 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderAnnouncement } from "../src/admin/announcementRender.js";
+import { parseAnnouncementMessage } from "../src/admin/announcementMessage.js";
 import { createAnnouncementsAdapter } from "../src/admin/integration.js";
 import type { BotContext } from "../src/bot/context.js";
 import { openSqliteDatabase } from "../src/database/sqlite.js";
@@ -42,6 +44,7 @@ describe("announcement admin API", () => {
     const announcements = {
       overview: vi.fn(() => Promise.resolve(overview)),
       getBatch: vi.fn((id: string) => (id === batch.id ? batch : undefined)),
+      render: vi.fn(renderAnnouncement),
       preview: vi.fn<AdminAnnouncements["preview"]>(() =>
         Promise.resolve({ messageId: "preview-message", discordUserId: "owner" }),
       ),
@@ -114,6 +117,103 @@ describe("announcement admin API", () => {
       data: batch,
     });
     expect((await fetch(`${base}/missing`, { headers })).status).toBe(404);
+  });
+
+  it("renders static browser previews without touching the send queue", async () => {
+    const { base, headers, announcements } = await setup();
+    const input = {
+      mode: "visual",
+      definition: {
+        version: 1,
+        mode: "components",
+        blocks: [
+          { type: "text", text: "## Scheduled maintenance\n@everyone" },
+          {
+            type: "links",
+            links: [{ label: "Status", url: "https://example.test/status" }],
+          },
+        ],
+      },
+    };
+    const reply = (auth: Record<string, string>) =>
+      fetch(`${base}/render`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify(input),
+      });
+    expect((await reply({ "content-type": "application/json" })).status).toBe(401);
+    expect((await reply({ ...headers, "sec-fetch-site": "cross-site" })).status).toBe(
+      403,
+    );
+    expect(announcements.render).not.toHaveBeenCalled();
+    const response = await reply(headers);
+    expect(response.status).toBe(200);
+    const { data } = (await response.json()) as { data: Record<string, unknown> };
+    expect(data).toMatchObject({
+      flags: 32768,
+      allowed_mentions: { parse: [], replied_user: false },
+      components: [
+        { type: 10, content: "## Scheduled maintenance\n@everyone" },
+        { type: 1, components: [{ type: 2, style: 5, label: "Status" }] },
+      ],
+    });
+    expect(parseAnnouncementMessage(JSON.stringify(data))).toEqual(data);
+    expect(announcements.preview).not.toHaveBeenCalled();
+    expect(announcements.broadcast).not.toHaveBeenCalled();
+  });
+
+  it("validates classic drafts and rejects dynamic fields and routing controls", () => {
+    expect(
+      renderAnnouncement({
+        mode: "visual",
+        definition: {
+          version: 1,
+          mode: "classic",
+          content: "Release notes",
+          links: [],
+          embed: {
+            title: "v1.2",
+            description: "Details",
+            footer: "FullParty",
+            thumbnail: "",
+            image: "",
+            url: "",
+            fields: [],
+          },
+        },
+      }),
+    ).toMatchObject({
+      content: "Release notes",
+      embeds: [{ title: "v1.2", footer: { text: "FullParty" } }],
+    });
+    expect(() =>
+      renderAnnouncement({
+        mode: "visual",
+        definition: {
+          version: 1,
+          mode: "classic",
+          links: [],
+          content: "{{ recipient.name }}",
+        },
+      }),
+    ).toThrow(/unknown|unavailable/iu);
+    expect(() =>
+      renderAnnouncement({
+        mode: "visual",
+        definition: {
+          version: 1,
+          mode: "components",
+          blocks: [{ type: "controls", links: [] }],
+        },
+      }),
+    ).toThrow(/not bot controls/iu);
+    expect(
+      renderAnnouncement({
+        mode: "source",
+        messageJson:
+          '```json\n{"content":"Update","guildId":"other","allowed_mentions":{"parse":["everyone"]}}\n```',
+      }),
+    ).toMatchObject({ content: "Update", allowed_mentions: { parse: [] } });
   });
 
   it("passes reviewed revision and request ID and returns a queued broadcast", async () => {

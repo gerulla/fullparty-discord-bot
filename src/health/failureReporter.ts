@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase } from "../database/sqlite.js";
 import type { Logger } from "../lib/logger.js";
 import { serializeLogValue } from "../lib/serialization.js";
+import { activityTrace } from "../lib/activityTrace.js";
 
 export type HealthStatus = "healthy" | "degraded" | "unhealthy";
 export type BotFailureSeverity = "warn" | "error";
@@ -115,8 +116,8 @@ export class SqliteFailureReporter implements FailureReporter {
             occurred_at,
             run_id,
             severity,
-            source
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            source, trace_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
       )
       .run(
@@ -132,6 +133,7 @@ export class SqliteFailureReporter implements FailureReporter {
         input.runId ?? null,
         input.severity,
         input.source,
+        activityTrace() ?? null,
       );
     const id = Number(result.lastInsertRowid);
     const record: BotFailureRecord = {

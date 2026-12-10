@@ -12,3 +12,4 @@ data/
 !.env.example
 npm-debug.log*
 *.tsbuildinfo
+.release-revision

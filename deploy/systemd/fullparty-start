@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime=/opt/fullparty-bot-runtime
+revision="$(cat "$runtime/current")"
+[[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+release="$runtime/releases/$revision"
+[[ -d "$release" && ! -L "$release" && "$(cat "$release/.release-revision")" == "$revision" ]]
+case "${1:-}" in
+  bot) main=dist/index.js ;;
+  dashboard) main=dist/application/dashboard.js ;;
+  *) exit 64 ;;
+esac
+exec /usr/bin/node "$release/$main"

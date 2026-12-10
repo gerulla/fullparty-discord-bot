@@ -5,6 +5,7 @@ import {
 } from "../health/failureReporter.js";
 import type { Logger } from "../lib/logger.js";
 import type { DmDeliveryJob } from "./deliveryTypes.js";
+import { traceActivity } from "../lib/activityTrace.js";
 import type { DmQueueStore } from "./queueStore.js";
 
 export type UserDmRateLimiterOptions = {
@@ -53,6 +54,7 @@ type QueuedUserDm<T extends Record<string, unknown>> = {
   firstAttemptAt: number | null;
   nonceProtected: boolean;
   jobId?: number;
+  traceId?: string | undefined;
   operation: () => Promise<T>;
   pendingWrite?:
     | { kind: "retry"; availableAt: number; error: unknown }
@@ -115,6 +117,7 @@ export class UserDmRateLimiter {
           job.payload.message.nonce && job.payload.message.enforceNonce,
         ),
         jobId: job.id,
+        traceId: job.payload.metadata.traceId,
         operation: () => processor(job.payload),
       });
       this.scheduleDrain(job.payload.discordUserId);
@@ -165,6 +168,7 @@ export class UserDmRateLimiter {
       firstAttemptAt: null,
       nonceProtected: Boolean(payload?.message.nonce && payload.message.enforceNonce),
       ...(jobId === undefined ? {} : { jobId }),
+      traceId: payload?.metadata.traceId,
       operation,
     });
     this.scheduleDrain(discordUserId, delayMs);
@@ -290,6 +294,15 @@ export class UserDmRateLimiter {
       this.queues.delete(discordUserId);
     }
 
+    await traceActivity(queuedDm.traceId, () =>
+      this.deliverQueued(discordUserId, queuedDm),
+    );
+  }
+
+  private async deliverQueued(
+    discordUserId: string,
+    queuedDm: QueuedUserDm<Record<string, unknown>>,
+  ): Promise<void> {
     this.processingUserIds.add(discordUserId);
     let needsPersistence = true;
     try {

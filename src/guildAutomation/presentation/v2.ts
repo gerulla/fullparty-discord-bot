@@ -14,16 +14,19 @@ import type { RunReminderFailure } from "../types.js";
 import { formatPlural, formatRunStartsLine, truncateText } from "./common.js";
 import { createFailureDetailsButtonRow, createFailuresField } from "./failures.js";
 
-export function createAutomationV2Message(options: {
+export type AutomationV2Copy = {
   title: string;
   description: string;
   statistics: string;
   note: string;
   failures: RunReminderFailure[];
   failureColor: number;
-  failureDetailsId?: string | undefined;
   runUrl?: string | undefined;
-}): MessageCreateOptions {
+};
+
+export function createAutomationV2Message(
+  options: AutomationV2Copy & { failureDetailsId?: string | undefined },
+): MessageCreateOptions {
   const components: APIMessageTopLevelComponent[] = [
     text(`## ${options.title}\n${options.description}`),
     separator(),

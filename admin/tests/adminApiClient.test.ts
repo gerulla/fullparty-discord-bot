@@ -16,20 +16,19 @@ describe("admin API client", () => {
       expect(this instanceof AdminApiClient).toBe(false);
       return Promise.resolve(Response.json(logs));
     });
-    await expect(new AdminApiClient().getLogs("token")).resolves.toEqual(logs);
+    await expect(new AdminApiClient().getLogs()).resolves.toEqual(logs);
   });
 
-  it("sends a bearer token and validates the response", async () => {
+  it("uses same-origin cookies and validates the response", async () => {
     const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(logs)));
-    await expect(new AdminApiClient(fetcher).getLogs("test-token")).resolves.toEqual(
-      logs,
-    );
+    await expect(new AdminApiClient(fetcher).getLogs()).resolves.toEqual(logs);
     expect(fetcher).toHaveBeenCalledWith(
       "/admin/api/logs?limit=10000",
       expect.objectContaining({
         method: "GET",
         redirect: "error",
-        headers: { accept: "application/json", authorization: "Bearer test-token" },
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
       }),
     );
   });
@@ -38,7 +37,7 @@ describe("admin API client", () => {
     const api = new AdminApiClient(() =>
       Promise.resolve(Response.json({ data: [{ message: 42 }] })),
     );
-    await expect(api.getLogs("token")).rejects.toMatchObject({
+    await expect(api.getLogs()).rejects.toMatchObject({
       code: "invalid_response",
     });
   });
@@ -47,9 +46,9 @@ describe("admin API client", () => {
     const api = new AdminApiClient(() =>
       Promise.resolve(new Response(null, { status: 401 })),
     );
-    await expect(api.getDashboard("expired")).rejects.toMatchObject({
+    await expect(api.getDashboard()).rejects.toMatchObject({
       status: 401,
-      message: "Invalid or expired token. Please log in again.",
+      message: "Sign in to continue.",
     });
   });
 
@@ -64,7 +63,7 @@ describe("admin API client", () => {
         }),
       100,
     );
-    const assertion = expect(api.getLogs("token")).rejects.toMatchObject({
+    const assertion = expect(api.getLogs()).rejects.toMatchObject({
       code: "request_aborted",
     });
     await vi.advanceTimersByTimeAsync(100);

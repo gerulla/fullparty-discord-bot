@@ -78,15 +78,11 @@ export function createGuildHealth(
       severity: "warn",
       status: "degraded",
     });
-  } else if (
-    guild.linked &&
-    guild.refreshStatus !== null &&
-    guild.refreshStatus !== "fresh"
-  ) {
+  } else if (guild.linked && guild.refreshStatus !== "fresh") {
     addIssue({
       key: "member_cache_not_fresh",
       occurredAt: guild.updatedAt,
-      reason: `Guild member cache is ${guild.refreshStatus}.`,
+      reason: `Guild member cache is ${guild.refreshStatus ?? "missing"}.`,
       severity: "warn",
       status: "degraded",
     });

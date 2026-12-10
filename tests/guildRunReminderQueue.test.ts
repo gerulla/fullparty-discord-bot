@@ -110,7 +110,7 @@ describe("SqliteGuildRunReminderQueue", () => {
     expect(completedResult.jobId).not.toBe(reminderResult.jobId);
   });
 
-  it("preserves joining instructions through SQLite and a queue restart", async () => {
+  it("preserves instructions and captured revisions through deduplication and restart", async () => {
     const data = {
       ...createRunReminderData(),
       run: {
@@ -125,7 +125,13 @@ describe("SqliteGuildRunReminderQueue", () => {
         },
       },
     };
-    const first = await createQueue();
+    const key = "webhook:discord.guild.run_reminder:start";
+    let revision = 5;
+    const first = await createQueue({
+      captureTemplateRevisions: () => ({ [key]: revision }),
+    });
+    await first.queue.enqueue({ data, kind: "run_reminder" });
+    revision = 6;
     await first.queue.enqueue({ data, kind: "run_reminder" });
     await first.queue.stop();
     queues.splice(queues.indexOf(first.queue), 1);
@@ -139,11 +145,14 @@ describe("SqliteGuildRunReminderQueue", () => {
     });
     resumed.queue.start();
     await waitFor(() => readJobStatuses(first.databasePath)[0] === "completed");
-    expect(onFirstAttempt).toHaveBeenCalledExactlyOnceWith({
-      data,
-      kind: "run_reminder",
-    });
-    expect(processor).toHaveBeenCalledExactlyOnceWith({ data, kind: "run_reminder" });
+    expect(onFirstAttempt).toHaveBeenCalledExactlyOnceWith(
+      { data, kind: "run_reminder" },
+      { [key]: 5 },
+    );
+    expect(processor).toHaveBeenCalledExactlyOnceWith(
+      { data, kind: "run_reminder" },
+      { [key]: 5 },
+    );
   });
 
   it("runs the first-attempt notice once across processing retries", async () => {
@@ -159,7 +168,7 @@ describe("SqliteGuildRunReminderQueue", () => {
     await waitFor(() => readJobStatuses(databasePath)[0] === "completed");
     await queue.enqueue(job);
 
-    expect(onFirstAttempt).toHaveBeenCalledExactlyOnceWith(job);
+    expect(onFirstAttempt).toHaveBeenCalledExactlyOnceWith(job, {});
     expect(processor).toHaveBeenCalledTimes(2);
   });
 

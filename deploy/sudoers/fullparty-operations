@@ -1,0 +1,5 @@
+# This is the only elevated action available to the dashboard process.
+fullparty-dashboard ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block restart fullparty-discord-bot.service
+
+# Substitute the existing dedicated SSH deploy account, if it is not "deploy".
+deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart fullparty-discord-bot.service, /usr/bin/systemctl restart fullparty-dashboard.service, /usr/bin/systemctl reset-failed fullparty-discord-bot.service, /usr/bin/systemctl reset-failed fullparty-dashboard.service

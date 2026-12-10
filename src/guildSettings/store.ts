@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { openSqliteDatabase } from "../database/sqlite.js";
 import { readScheduleSettings, writeScheduleSettings } from "../guildSchedule/store.js";
 import {
@@ -16,7 +17,18 @@ import {
 export type GuildSettingsStore = {
   get(guildId: string): Promise<GuildSettings>;
   update(guildId: string, patch: GuildSettingsPatch): Promise<GuildSettings>;
+  updateIfUnchanged?(
+    guildId: string,
+    patch: GuildSettingsPatch,
+    revision: string,
+  ): Promise<GuildSettings>;
 };
+
+export class GuildSettingsConflict extends Error {}
+
+export function guildSettingsRevision(settings: GuildSettings): string {
+  return createHash("sha256").update(JSON.stringify(settings)).digest("hex");
+}
 
 type GuildSettingsRow = {
   bot_log_channel_id: string | null;
@@ -88,10 +100,24 @@ export class SqliteGuildSettingsStore implements GuildSettingsStore {
     return Promise.resolve().then(() => this.updateSettings(guildId, patch));
   }
 
-  private updateSettings(guildId: string, patch: GuildSettingsPatch): GuildSettings {
+  public updateIfUnchanged(
+    guildId: string,
+    patch: GuildSettingsPatch,
+    revision: string,
+  ): Promise<GuildSettings> {
+    return Promise.resolve().then(() => this.updateSettings(guildId, patch, revision));
+  }
+
+  private updateSettings(
+    guildId: string,
+    patch: GuildSettingsPatch,
+    revision?: string,
+  ): GuildSettings {
     this.database.exec("BEGIN IMMEDIATE");
     try {
       const current = this.readSettings(guildId);
+      if (revision !== undefined && guildSettingsRevision(current) !== revision)
+        throw new GuildSettingsConflict("Guild settings changed before this update.");
       const next = mergeGuildSettingsPatch(guildId, current, patch);
       scheduleIntervalDaysSchema.parse(next.scheduleRefreshIntervalDays ?? 1);
       this.database

@@ -1,0 +1,120 @@
+.activity-workspace,
+.activity-explorer,
+.activity-metrics {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.activity-metrics .stat-card dt {
+  color: var(--soft);
+  font-size: 12px;
+}
+.activity-metrics > .text-button {
+  justify-self: start;
+}
+.activity-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.activity-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.65fr) repeat(4, minmax(104px, 1fr));
+  gap: 9px;
+  align-items: end;
+}
+.activity-filters:has(> label:nth-child(6)) {
+  grid-template-columns: minmax(160px, 1.65fr) repeat(5, minmax(100px, 1fr));
+}
+.activity-row {
+  display: grid;
+  grid-template-columns:
+    minmax(175px, 2fr) minmax(85px, 0.7fr) minmax(100px, 1fr) minmax(120px, 1fr)
+    17px;
+  gap: 11px;
+  padding: 10px 14px;
+  align-items: center;
+}
+.activity-columns {
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--subtle);
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+.activity-record-name {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.activity-record-name small,
+.activity-time,
+.activity-scope,
+.activity-chevron {
+  color: var(--soft);
+}
+.activity-record-name small,
+.activity-scope {
+  overflow-wrap: anywhere;
+}
+.activity-summary {
+  border-left: 3px solid var(--accent);
+  padding: 8px 11px;
+  background: var(--subtle);
+}
+.record-facts {
+  margin-top: 13px;
+}
+.activity-hints {
+  padding-left: 20px;
+}
+.activity-console-link {
+  display: inline-flex;
+  margin-top: 13px;
+  text-decoration: none;
+}
+.trace-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.workspace-feed a svg {
+  vertical-align: text-bottom;
+}
+@media (max-width: 1120px) {
+  .activity-filters,
+  .activity-filters:has(> label:nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .activity-filters,
+  .activity-filters:has(> label:nth-child(6)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .activity-search {
+    grid-column: 1 / -1;
+  }
+  .activity-chart-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-row {
+    grid-template-columns: minmax(0, 1fr) auto 15px;
+    gap: 4px 9px;
+  }
+  .activity-columns {
+    display: none;
+  }
+  .activity-scope,
+  .activity-time {
+    font-size: 11px;
+  }
+  .activity-chevron {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+}

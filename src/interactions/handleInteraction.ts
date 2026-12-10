@@ -18,6 +18,7 @@ import {
 import { isExpectedDiscordFailure } from "../health/errorReporter.js";
 import { recordFailureSafely, serializeFailureError } from "../health/failureReporter.js";
 import { bestEffort } from "../lib/bestEffort.js";
+import { activityTrace } from "../lib/activityTrace.js";
 import { getDiscordApiErrorCode } from "../lib/errors.js";
 import { jsonPreviewCustomIdPrefix } from "../dev/jsonPreview.js";
 
@@ -147,7 +148,9 @@ function recordCommandUsage(
   },
 ): void {
   bestEffort(context.logger, "Unable to record admin command telemetry.", () =>
-    context.adminStore?.recordCommandUsage(input),
+    context.adminStore?.recordCommandUsage(
+      activityTrace() ? { ...input, traceId: activityTrace() } : input,
+    ),
   );
 }
 

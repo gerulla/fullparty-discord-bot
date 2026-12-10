@@ -10,15 +10,10 @@ import {
 import {
   capitalize,
   formatDateLabel,
-  formatGuildName,
   formatHourLabel,
-  formatNullableNumber,
   formatNumber,
 } from "../lib/formatters.js";
-export function useDashboardMetrics(
-  dashboard: Ref<DashboardPayload | null>,
-  selectedGuildId: Ref<string>,
-) {
+export function useDashboardMetrics(dashboard: Ref<DashboardPayload | null>) {
   const isLoggedIn = computed(() => dashboard.value !== null);
 
   const metrics = computed(() => dashboard.value?.metrics);
@@ -29,17 +24,6 @@ export function useDashboardMetrics(
 
   const recentFailures = computed(
     () => dashboard.value?.diagnostics.recentFailures ?? [],
-  );
-
-  const guildDetails = computed(() => dashboard.value?.guilds.details ?? []);
-
-  const selectedGuild = computed(
-    () =>
-      guildDetails.value.find(
-        (guildDashboard) => guildDashboard.guild.discordGuildId === selectedGuildId.value,
-      ) ??
-      guildDetails.value[0] ??
-      null,
   );
 
   const queueDepth = computed(
@@ -118,35 +102,11 @@ export function useDashboardMetrics(
       "automationRuns",
       metrics.value?.trends.daily7d ?? [],
     ),
-    createSeries("Failures", "failures", metrics.value?.trends.daily7d ?? []),
-  ]);
-
-  const selectedGuildSeries = computed(() => [
-    createSeries("Events", "events", selectedGuild.value?.trends.daily7d ?? []),
-    createSeries(
-      "Guild Messages",
-      "guildMessages",
-      selectedGuild.value?.trends.daily7d ?? [],
-    ),
-    createSeries("Commands", "commands", selectedGuild.value?.trends.daily7d ?? []),
-    createSeries(
-      "Automation",
-      "automationRuns",
-      selectedGuild.value?.trends.daily7d ?? [],
-    ),
-    createSeries("Failures", "failures", selectedGuild.value?.trends.daily7d ?? []),
   ]);
 
   const dailyLabels = computed(
     () =>
       metrics.value?.trends.daily7d.map((bucket) => formatDateLabel(bucket.label)) ?? [],
-  );
-
-  const selectedGuildLabels = computed(
-    () =>
-      selectedGuild.value?.trends.daily7d.map((bucket) =>
-        formatDateLabel(bucket.label),
-      ) ?? [],
   );
 
   const hourlyLabels = computed(
@@ -179,52 +139,6 @@ export function useDashboardMetrics(
     createDailyTotalsOptions(dailyLabels.value, "Daily automation totals"),
   );
 
-  const selectedGuildOptions = computed(() =>
-    createDailyTotalsOptions(
-      selectedGuildLabels.value,
-      `${formatGuildName(selectedGuild.value?.guild)} daily totals`,
-    ),
-  );
-
-  const selectedGuildStatCards = computed(() => {
-    const guildDashboard = selectedGuild.value;
-    const guild = guildDashboard?.guild;
-    const guildTotals = guildDashboard?.totals;
-
-    return [
-      {
-        label: "Guild Health",
-        subvalue: `${String(guildDashboard?.health.issues.length ?? 0)} issue(s)`,
-        value: capitalize(guildDashboard?.health.status ?? "unknown"),
-      },
-      {
-        label: "Members",
-        subvalue: `${formatNullableNumber(guild?.cachedMemberCount)} cached`,
-        value: formatNullableNumber(guild?.memberCount),
-      },
-      {
-        label: "Events 24h",
-        subvalue: `${String(guildTotals?.eventFailures24h ?? 0)} failed`,
-        value: formatNumber(guildTotals?.events24h ?? 0),
-      },
-      {
-        label: "Guild Messages 24h",
-        subvalue: `${String(guildTotals?.guildMessageFailures24h ?? 0)} failed`,
-        value: formatNumber(guildTotals?.guildMessagesSent24h ?? 0),
-      },
-      {
-        label: "Commands 24h",
-        subvalue: `${String(guildTotals?.commandFailures24h ?? 0)} failed`,
-        value: formatNumber(guildTotals?.commands24h ?? 0),
-      },
-      {
-        label: "Automation 24h",
-        subvalue: `${String(guildTotals?.automationFailures24h ?? 0)} partial/failed`,
-        value: formatNumber(guildTotals?.automationRuns24h ?? 0),
-      },
-    ];
-  });
-
   const dmStatusSeries = computed(() =>
     (metrics.value?.breakdowns.dmStatuses24h ?? []).map((item) => item.value),
   );
@@ -250,8 +164,6 @@ export function useDashboardMetrics(
     totals,
     healthIssues,
     recentFailures,
-    guildDetails,
-    selectedGuild,
     queueDepth,
     healthTone,
     healthSubtitle,
@@ -259,9 +171,7 @@ export function useDashboardMetrics(
     activitySeries,
     hourlySeries,
     automationSeries,
-    selectedGuildSeries,
     dailyLabels,
-    selectedGuildLabels,
     hourlyLabels,
     activityChartOptions,
     hourlyChartOptions,
@@ -269,8 +179,6 @@ export function useDashboardMetrics(
     eventOptions,
     notificationOptions,
     automationOptions,
-    selectedGuildOptions,
-    selectedGuildStatCards,
     dmStatusSeries,
     eventSeries,
     notificationSeries,

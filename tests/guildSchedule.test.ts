@@ -13,6 +13,7 @@ import { SqliteGuildSettingsStore } from "../src/guildSettings/store.js";
 import { SqliteFailureReporter } from "../src/health/failureReporter.js";
 import { LatestPayloadStore } from "../src/payloads/latestPayloadStore.js";
 import { guildSchedule } from "../src/database/migrations/guildSchedule.js";
+import { hookOutput } from "../src/messageTemplates/webhookKeys.js";
 
 const now = new Date("2026-09-11T12:00:00Z");
 const day = 86_400_000;
@@ -92,7 +93,7 @@ describe("persistent guild schedules", () => {
     const legacy = new DatabaseSync(path);
     try {
       legacy.exec("DROP TABLE guild_schedule_refresh");
-      legacy.exec("DELETE FROM bot_schema_migrations WHERE version IN (7, 11)");
+      legacy.exec("DELETE FROM bot_schema_migrations WHERE version IN (7, 11, 22)");
     } finally {
       legacy.close();
     }
@@ -114,7 +115,7 @@ describe("persistent guild schedules", () => {
     const legacy = new DatabaseSync(path);
     try {
       legacy.exec("DROP TABLE guild_schedule_refresh");
-      legacy.prepare("DELETE FROM bot_schema_migrations WHERE version = 11").run();
+      legacy.prepare("DELETE FROM bot_schema_migrations WHERE version IN (11, 22)").run();
       guildSchedule(legacy);
       legacy
         .prepare(
@@ -324,6 +325,69 @@ describe("persistent guild schedules", () => {
 });
 
 describe("run detection schedule requests", () => {
+  it("pins the accepted event revision through retry and lets only a newer event replace it", async () => {
+    const { path, settings } = await createFixture();
+    await settings.update("guild", { scheduleMode: "run_detection" });
+    let active = 11;
+    const capture = () => ({ [hookOutput.schedulePlain]: active });
+    const accepted = new SqliteGuildScheduleStore(path, capture);
+    try {
+      expect(accepted.requestRunDetectionRefresh("guild", now)).toBe(true);
+    } finally {
+      accepted.close();
+    }
+    active = 12;
+    const reopened = new SqliteGuildScheduleStore(path, capture);
+    cleanup.push(() => {
+      reopened.close();
+    });
+    const job = reopened.listDue(now)[0];
+    if (!job) throw new Error("Missing accepted schedule");
+    expect(reopened.markAttempt(job, now)).toEqual({ [hookOutput.schedulePlain]: 11 });
+    reopened.fail(job, "retry a mocked failure", now);
+    const retryAt = new Date(now.getTime() + 3_600_000);
+    const retry = reopened.listDue(retryAt)[0];
+    if (!retry) throw new Error("Missing retry");
+    expect(reopened.markAttempt(retry, retryAt)).toEqual({
+      [hookOutput.schedulePlain]: 11,
+    });
+    active = 13;
+    reopened.requestRunDetectionRefresh("guild", retryAt);
+    reopened.complete(retry, "old-post", retryAt);
+    const latest = reopened.listDue(retryAt)[0];
+    if (!latest) throw new Error("Missing newer event");
+    expect(reopened.markAttempt(latest, retryAt)).toEqual({
+      [hookOutput.schedulePlain]: 13,
+    });
+    reopened.complete(latest, "latest-post", retryAt);
+    expect(reopened.get("guild")?.template_revisions_json).toBeNull();
+  });
+
+  it("pins timed schedules at the first claim and clears the pin only after completion", async () => {
+    const { path } = await createFixture();
+    let revision = 21;
+    const store = new SqliteGuildScheduleStore(path, () => ({
+      [hookOutput.schedulePlain]: revision,
+    }));
+    cleanup.push(() => {
+      store.close();
+    });
+    const due = store.listDue(now)[0];
+    if (!due) throw new Error("Missing timed schedule");
+    expect(store.markAttempt(due, now)).toEqual({ [hookOutput.schedulePlain]: 21 });
+    store.fail(due, "timeout", now);
+    revision = 22;
+    const retryAt = new Date(now.getTime() + 3_600_000);
+    const retry = store.listDue(retryAt)[0];
+    if (!retry) throw new Error("Missing retry");
+    expect(store.markAttempt(retry, retryAt)).toEqual({ [hookOutput.schedulePlain]: 21 });
+    store.complete(retry, "sent", retryAt);
+    const nextAt = new Date(retryAt.getTime() + day);
+    const next = store.listDue(nextAt)[0];
+    if (!next) throw new Error("Missing next schedule");
+    expect(store.markAttempt(next, nextAt)).toEqual({ [hookOutput.schedulePlain]: 22 });
+  });
+
   it("publishes initially, idles across restarts, and queues durable coalesced events", async () => {
     const { settings, store, path } = await createFixture();
     await settings.update("guild", { scheduleMode: "run_detection" });

@@ -29,6 +29,12 @@ describe("bot/admin contract", () => {
       notificationType: "runs.starting_soon",
       status: "sent",
     });
+    const failure = database.prepare(`INSERT INTO bot_failures
+      (occurred_at, source, action, severity, message, affects_health) VALUES (?, 'fixture', 'send', 'warn', 'Fixture failure', ?)`);
+    const received = new Date().toISOString();
+    failure.run(received, 0);
+    failure.run(received, 1);
+    failure.run(new Date(Date.now() - 172_800_000).toISOString(), 1);
     const server = createServer((request, response) => {
       void handleAdminApiRequest(
         request,
@@ -67,6 +73,8 @@ describe("bot/admin contract", () => {
       expect(metrics.data.guilds.total).toBe(1);
       expect(metrics.data.metrics.totals.events24h).toBe(1);
       expect(metrics.data.metrics.totals.dmsSent24h).toBe(1);
+      expect(metrics.data.metrics.totals.failures24h).toBe(2);
+      expect(metrics.data.metrics.totals.healthFailures24h).toBe(1);
       const logs = runtimeLogsResponseSchema.parse(
         await (await fetch(`${base}logs`, { headers })).json(),
       );

@@ -1,11 +1,12 @@
 # FullParty Bot Admin
 
 This npm workspace contains the admin API, telemetry persistence/query layer,
-shared contracts, and Vue dashboard. It runs inside the bot's HTTP process.
+shared contracts, and Vue dashboard. In production the dashboard is an independent
+Node service; it stays available while the bot reboots.
 
 ## Layout
 
-- `src/server/`: token validation, `/admin/api/*` routes, static `/admin/` serving.
+- `src/server/`: account and session enforcement, `/admin/api/*` routes, and static `/admin/` serving.
 - `src/server/store/`: separate telemetry writes, record queries, aggregate metrics,
   guild queries, and row mappings. `SqliteAdminStore` composes these repositories.
 - `src/shared/`: TypeScript DTOs and Zod response schemas shared with the UI.
@@ -22,10 +23,12 @@ The package exports `@fullparty/admin`, `@fullparty/admin/contracts`, and
 `src/`. `src/server/ports.ts` describes the runtime callbacks supplied by the bot
 adapter in the root `src/admin/integration.ts`.
 
-The bot owns and opens SQLite connections. This package owns its telemetry schema
-and migrations. Admin reporting also reads the bot's settings, failures, member
-cache, and automation-queue tables as a shared database read model; root integration
-tests cover that schema contract. It does not independently create those tables.
+The standalone entry point, `src/application/dashboard.ts` at the repository root,
+opens the shared SQLite state and a separate, dashboard-only credentials database.
+Admin reporting reads the bot's settings, failures, member cache and automation
+queue as a shared data model. Live Discord reads, MFA delivery, and related actions
+use a typed, authenticated loopback RPC. No Discord credential is needed in the
+dashboard service.
 
 Changing a response requires updating the shared contract/schema, server response,
 and relevant UI consumer together. New notification/automation behavior belongs
@@ -33,22 +36,36 @@ in the bot, not in this package.
 
 ## Development
 
+Configure `ADMIN_BOT_BRIDGE_SECRET` and a separate `ADMIN_MFA_KEY` in your local
+`.env`, each a random base64url or hex value of 32–128 characters. Use separate
+local database paths, an isolated Discord test application when needed, and keep
+`ADMIN_SYSTEMD_RESTART_ENABLED=false`. Default HTTP ports are 3000 for the bot,
+3001 for the dashboard and 3002 for the bot bridge.
+
 From the repository root:
 
 ```sh
 npm ci
 npm run build
-npm run dev:watch     # bot/API on its configured HTTP port
+npm run admin:start   # http://127.0.0.1:3001/admin/
 ```
 
-In a second terminal:
+Use `npm run admin:root -- provision` to provision the configured
+`ADMIN_ROOT_DISCORD_USER_ID`, with a strong password provided through non-echoing
+stdin. The same owner ID is required in the bot process. Root can create staff
+accounts after its first Discord-MFA sign-in. See the [runbook](../DEPLOYMENT.md)
+for the stdin procedure and account recovery.
+
+For development with hot reload, start the bot only if you need live Discord
+operations, and start Vite in another terminal:
 
 ```sh
-npm run admin:dev     # Vite serves /admin/, proxies /admin/api to port 3000
+npm run dev:watch     # optional bot on a separate development application
+npm run admin:dev     # Vite serves /admin/, proxies /admin/api to port 3001
 ```
 
-The dev server prints its available URL. If the bot uses a different local port,
-update the target in `ui/vite.config.ts`. Production has no Vite process.
+For cookie authentication through Vite, set `ADMIN_ORIGIN` to the exact Vite
+origin and restart the dashboard. Production has no Vite process.
 
 ```sh
 npm run typecheck
@@ -68,24 +85,20 @@ npm run build --workspace @fullparty/admin
 
 ## Deployment
 
-Existing `npm ci`, `npm run build`, and `npm start` commands remain the deployment
-entry points. The root build emits bot code into `dist/`, API code into
-`admin/dist/`, and browser assets into `admin/ui/dist/`. Deploy them together with
-the workspace manifests and dependencies. `/admin/`, token login, and API URLs
-are unchanged. The dashboard never manufactures demo metrics in production.
-
-The browser keeps the bearer token in session storage as before. Treat it as a
-credential: use HTTPS, restrict who can retrieve it, and log out on shared devices.
+The root build emits bot and dashboard entry points into `dist/`, shared API code
+into `admin/dist/`, and browser assets into `admin/ui/dist/`. Deploy them together
+as one versioned release using the [split-service runbook](../DEPLOYMENT.md). The
+dashboard keeps an HTTP-only session cookie and uses real data, never demo metrics.
 
 ## Server announcements
 
-Open **Announcements** in the dashboard and paste a Discord message JSON object.
+Open **Announcements** to compose Components V2 or a classic message and embed with
+a live browser preview. Use **JSON** to paste an existing Discord message object.
 **Load update draft** loads the bundled, editable announcement from
 [`ui/src/templates/bot-update.json`](ui/src/templates/bot-update.json).
 
-- **Send preview to me** sends only to `PAYLOAD_COMMAND_ALLOWED_USER_ID`, the same
-  owner account used by `/payload` and `!token`.
-- **Send to all servers** shows a confirmation with the eligible server count.
+- The browser preview sends nothing. The optional Discord DM preview goes only to the configured bot operator.
+- **Review server send** shows a confirmation with the eligible server count.
   Each server receives one message in its configured **Bot Log Channel**. Servers
   with no usable log channel are listed as skipped. Broadcasts never send user DMs.
 - Delivery history shows each server's result. Sending runs in the background;
@@ -93,8 +106,8 @@ Open **Announcements** in the dashboard and paste a Discord message JSON object.
 
 Both classic messages/embeds and Components V2 are supported, including remote
 images and link buttons. Mentions are always disabled. Interactive controls, polls,
-file uploads and attachment references are rejected. The normal admin token is
-required for every announcement endpoint.
+file uploads and attachment references are rejected. Each endpoint requires an
+authenticated dashboard session.
 
 Requests and delivery results are persisted in SQLite. Retrying the same request
 ID returns the existing operation. After a restart, queued deliveries resume when

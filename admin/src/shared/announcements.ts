@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { messageTemplateSchema } from "./messageTemplates.js";
 
 export const announcementTargetSchema = z.object({
   guildId: z.string(),
@@ -49,4 +50,15 @@ export const announcementRequestSchema = z.object({
 });
 export const announcementBroadcastRequestSchema = announcementRequestSchema.extend({
   targetsRevision: z.string().min(1).max(128),
+});
+export const announcementRenderRequestSchema = z.discriminatedUnion("mode", [
+  z.strictObject({
+    mode: z.literal("source"),
+    messageJson: announcementRequestSchema.shape.messageJson,
+  }),
+  z.strictObject({ mode: z.literal("visual"), definition: messageTemplateSchema }),
+]);
+export type AnnouncementRenderRequest = z.infer<typeof announcementRenderRequestSchema>;
+export const announcementRenderResponseSchema = z.object({
+  data: z.record(z.string(), z.unknown()),
 });

@@ -9,7 +9,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BotContext } from "../bot/context.js";
 import { HttpError } from "../http/httpError.js";
 import { parseAnnouncementMessage } from "./announcementMessage.js";
+import { renderAnnouncement } from "./announcementRender.js";
 import { getTargetsRevision } from "./announcements/service.js";
+import type { GuildProfileStore } from "./guildProfileStore.js";
 
 type AdminIntegrationOptions = {
   adminApiToken?: string | undefined;
@@ -36,20 +38,39 @@ export function handleAdminApiRequest(
     refreshMemberCache: scheduler
       ? () => scheduler.refreshLinkedGuildsFromDashboard()
       : undefined,
-    async refreshGuildRuntime() {
-      for (const guild of options.client.guilds.cache.values()) {
-        const settings = await context.guildSettings.get(guild.id);
-        await context.adminStore?.recordGuildRuntime({
-          botPermissions: guild.members.me?.permissions.bitfield.toString() ?? null,
-          discordGuildId: guild.id,
-          linkedAt: settings.linkedAt ?? null,
-          memberCount: typeof guild.memberCount === "number" ? guild.memberCount : null,
-          name: guild.name,
-          unavailable: !guild.available,
-        });
-      }
-    },
+    refreshGuildRuntime: () => captureGuildRuntime(options.client, context),
   });
+}
+
+export async function captureGuildRuntime(
+  client: Client,
+  context: BotContext,
+  profiles?: GuildProfileStore,
+): Promise<void> {
+  const observedAt = new Date().toISOString();
+  const captured: Parameters<GuildProfileStore["recordBatch"]>[0][number][] = [];
+  for (const guild of client.guilds.cache.values()) {
+    const settings = await context.guildSettings.get(guild.id);
+    await context.adminStore?.recordGuildRuntime({
+      botPermissions: guild.members.me?.permissions.bitfield.toString() ?? null,
+      discordGuildId: guild.id,
+      linkedAt: settings.linkedAt ?? null,
+      memberCount: typeof guild.memberCount === "number" ? guild.memberCount : null,
+      name: guild.name,
+      unavailable: !guild.available,
+      ...(profiles ? { lastSeenAt: observedAt } : {}),
+    });
+    if (profiles)
+      captured.push({
+        id: guild.id,
+        description: guild.description ?? null,
+        iconUrl: guild.iconURL({ size: 96 }),
+        channelCount: guild.available ? guild.channels.cache.size : null,
+        roleCount: guild.available ? guild.roles.cache.size : null,
+        observedAt,
+      });
+  }
+  if (profiles && client.isReady()) profiles.recordBatch(captured, true);
 }
 
 export function createAnnouncementsAdapter(
@@ -69,6 +90,7 @@ export function createAnnouncementsAdapter(
         };
       }),
     getBatch: (id) => service.getBatch(id),
+    render: renderAnnouncement,
     preview: (json, id) =>
       announcementRequest(() => service.preview(parseAnnouncementMessage(json), id)),
     broadcast: (json, id, revision) =>

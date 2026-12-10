@@ -17,6 +17,8 @@
     "admin:build:server": "npm run build:server --workspace @fullparty/admin",
     "admin:dev": "npm run dev --workspace @fullparty/admin",
     "admin:preview": "npm run preview --workspace @fullparty/admin",
+    "admin:start": "node --env-file-if-exists=.env dist/application/dashboard.js",
+    "admin:root": "node --env-file-if-exists=.env dist/application/dashboardRoot.js",
     "predev": "npm run build",
     "dev": "node --env-file-if-exists=.env dist/index.js",
     "dev:build": "npm run dev",

@@ -8,6 +8,14 @@ import type {
 
 export type * from "./telemetry.js";
 export type * from "./announcements.js";
+export type * from "./accounts.js";
+export type * from "./system.js";
+export type * from "./console.js";
+export type * from "./messageTemplates.js";
+export type * from "./templateTests.js";
+export type * from "./guildWorkspace.js";
+export type * from "./activity.js";
+export type * from "./operationalConfiguration.js";
 
 export type HealthIssue = {
   check: string;

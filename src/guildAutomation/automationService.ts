@@ -14,6 +14,8 @@ import type {
   RunParticipantSyncResult,
 } from "./runParticipantSyncTypes.js";
 import type { GuildRunCompletedData, GuildRunReminderData } from "./runReminderTypes.js";
+import { presentTemplate } from "../messageTemplates/presentation.js";
+import { guildRunVariables, hookOutput } from "../messageTemplates/webhooks.js";
 import {
   recordCleanupAutomationTelemetry,
   recordRoleAssignmentAutomationTelemetry,
@@ -53,7 +55,12 @@ export class GuildAutomationService {
     await sendBotLogMessage(
       options,
       settings.botLogChannelId,
-      buildGuildRunAutomationStartedMessage(data),
+      presentTemplate(
+        options.context,
+        hookOutput.reminderStart,
+        buildGuildRunAutomationStartedMessage(data),
+        guildRunVariables(data),
+      ),
       {
         discordGuildId: data.discord_guild_id,
         messageType: "guild_run_automation_started",

@@ -8,12 +8,31 @@ import {
   createAutomationFailureDetailsId,
   createAutomationFailureSection,
 } from "./failures.js";
-import { createAutomationV2Message, createAutomationV2RunDescription } from "./v2.js";
+import {
+  createAutomationV2Message,
+  createAutomationV2RunDescription,
+  type AutomationV2Copy,
+} from "./v2.js";
 
 export function buildRunReminderNicknameSyncLogMessage(
   data: GuildRunReminderData,
   result: NicknameSyncResult,
 ): MessageCreateOptions {
+  const copy = nicknameSyncCopy(data, result);
+  return createAutomationV2Message({
+    ...copy,
+    failureDetailsId: createAutomationFailureDetailsId({
+      context: createAutomationFailureDetailsContext(data),
+      sections: [createAutomationFailureSection("Nickname Sync Failures", copy.failures)],
+      title: "Nickname Sync Failure Details",
+    }),
+  });
+}
+
+export function nicknameSyncCopy(
+  data: GuildRunReminderData,
+  result: NicknameSyncResult,
+): AutomationV2Copy {
   const failedUserCount = result.nicknameFailedUserCount;
   const requestedUserCount = result.nicknameRequestedUserCount;
   const skippedUserCount = result.nicknameSkippedUserCount;
@@ -48,24 +67,19 @@ export function buildRunReminderNicknameSyncLogMessage(
         ? "No nickname updates were needed."
         : `All ${String(requestedUserCount)} ${formatPlural(requestedUserCount, "user")} have the correct nickname. ${String(syncedUserCount)} ${syncedUserCount === 1 ? "was" : "were"} updated and ${String(skippedUserCount)} ${skippedUserCount === 1 ? "was" : "were"} already correct.`;
 
-  return createAutomationV2Message({
+  return {
     failureColor: status.color,
     description: createAutomationV2RunDescription(
       data,
       requestedUserCount,
       skippedReason,
     ),
-    failureDetailsId: createAutomationFailureDetailsId({
-      context: createAutomationFailureDetailsContext(data),
-      sections: [createAutomationFailureSection("Nickname Sync Failures", failures)],
-      title: "Nickname Sync Failure Details",
-    }),
     failures,
     note,
     runUrl: data.run_url,
     statistics,
     title: `:fpnametag: Nickname Synchronization - ${status.titleSuffix === "Complete" ? "Success" : status.titleSuffix}`,
-  });
+  };
 }
 
 type NicknameSyncStatusInput = {

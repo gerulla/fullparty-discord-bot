@@ -5,7 +5,12 @@ export type GuildAutomationProcessorOptions = {
   client: Client;
   context: Pick<
     BotContext,
-    "guildSettings" | "guildRunRoles" | "adminStore" | "failureReporter" | "logger"
+    | "guildSettings"
+    | "guildRunRoles"
+    | "adminStore"
+    | "failureReporter"
+    | "logger"
+    | "messageTemplates"
   >;
 };
 

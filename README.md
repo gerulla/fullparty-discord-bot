@@ -69,20 +69,22 @@ npm run lint             # ESLint
 npm test                 # bot, integration, and admin tests
 npm run coverage         # Vitest coverage report
 npm run build            # build bot + admin API + Vue dashboard
-npm run admin:dev        # Vite dashboard, API proxy to localhost:3000
+npm run admin:start      # independent dashboard server
+npm run admin:dev        # Vite dashboard, API proxy to localhost:3001
 npm start                # run compiled bot
 ```
 
 Run these commands from the repository root. `npm ci` installs both workspaces.
-Production still uses one bot process: `npm start` serves `/events`, `/health`,
-`/admin/api/*`, and the built dashboard at `/admin/` on the existing HTTP port.
+In split mode, `npm start` owns `/events` and `/health`; `npm run admin:start`
+owns the dashboard and its authenticated API. The services use a private loopback
+connection for operations that need Discord.
 
-For local testing, run `npm run dev` and open `http://127.0.0.1:3000/admin/`.
-Use `ADMIN_API_TOKEN` from your local `.env` to sign in, or retrieve the generated
-token with `!token` if no stable token is configured. Stop the bot with Ctrl+C.
-Use a separate Discord test application and keep only one process running for it.
-The start scripts load `.env` before Node initializes so startup settings such as
-local certificate trust are applied.
+See the [admin workspace](admin/README.md) for local setup, and the
+[production runbook](DEPLOYMENT.md) before upgrading an existing deployment.
+The dashboard signs in with a staff account or a root password plus Discord
+verification. The old `!token` workflow does not authenticate to split mode.
+Use a separate Discord test application for development; do not start a second
+gateway with the production credential.
 
 If Windows PowerShell blocks `npm.ps1` because scripts are disabled, use the
 Windows command launcher instead. This requires no execution-policy changes:
@@ -404,7 +406,7 @@ The website can report an issue to the bot owner with a signed `POST /events`:
 ```
 
 Reports are DMed only to `PAYLOAD_COMMAND_ALLOWED_USER_ID`, the same account used
-for `/payload` and `!token`. The payload cannot choose a different recipient. If
+for `/payload`. The payload cannot choose a different recipient. If
 that environment variable is unset, the event returns HTTP 503 with
 `admin_report_recipient_not_configured`.
 

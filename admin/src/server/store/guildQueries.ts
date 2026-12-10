@@ -49,6 +49,14 @@ export class AdminGuildQueries {
     return guilds.map((guild) => this.createGuildDashboard(guild, now));
   }
 
+  public async getGuildDashboard(
+    id: string,
+    now = new Date(),
+  ): Promise<AdminGuildDashboardRecord | null> {
+    const [guild] = await this.records.getGuilds(id);
+    return guild ? this.createGuildDashboard(guild, now) : null;
+  }
+
   private countGuildSince(
     tableName: string,
     discordGuildId: string,

@@ -5,6 +5,8 @@ import type { BotContext } from "../bot/context.js";
 import { adminReportEvent } from "../dm/adminReport.js";
 import { recordFailureSafely, serializeFailureError } from "../health/failureReporter.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { activityTrace } from "../lib/activityTrace.js";
+import type { Logger } from "../lib/logger.js";
 import { getStringProperty, isRecord } from "../lib/valueReaders.js";
 import type { FullpartyEvent } from "./eventSchemas.js";
 import { HttpError } from "./httpError.js";
@@ -15,8 +17,16 @@ export function writeEventConsoleLog(
   url: URL,
   event: string,
   dataType?: string,
+  logger?: Logger,
 ): void {
   const dataTypeSegment = dataType ? `; data type: ${dataType}` : "";
+  if (logger && activityTrace()) {
+    logger.info(
+      `Event received from ${getRequestHost(request)}: ${event}${dataTypeSegment}.`,
+      { eventType: event },
+    );
+    return;
+  }
 
   process.stdout.write(
     `[FullParty Bot] Event received from ${getRequestHost(request)}: ${event}${dataTypeSegment} (${request.method ?? "UNKNOWN"} ${url.pathname}).\n`,
@@ -27,7 +37,15 @@ export function writeRejectedEventConsoleLog(
   request: IncomingMessage,
   url: URL,
   error: unknown,
+  logger?: Logger,
 ): void {
+  if (logger && activityTrace()) {
+    const errorCode = getEventErrorCode(error);
+    logger.warn(`Event rejected from ${getRequestHost(request)}: ${errorCode}.`, {
+      errorCode,
+    });
+    return;
+  }
   process.stdout.write(
     `[FullParty Bot] Event rejected from ${getRequestHost(request)}: ${getEventErrorCode(error)} (${request.method ?? "UNKNOWN"} ${url.pathname}).\n`,
   );

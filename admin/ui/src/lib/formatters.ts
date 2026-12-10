@@ -19,6 +19,7 @@ export function formatDateLabel(value: string): string {
     : new Intl.DateTimeFormat(undefined, {
         day: "2-digit",
         month: "short",
+        timeZone: "UTC",
       }).format(date);
 }
 
@@ -30,6 +31,7 @@ export function formatHourLabel(value: string): string {
     : new Intl.DateTimeFormat(undefined, {
         hour: "2-digit",
         hour12: false,
+        timeZone: "UTC",
       }).format(date);
 }
 

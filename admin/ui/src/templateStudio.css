@@ -1,0 +1,450 @@
+.template-list-head,
+.editor-header,
+.template-block-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.template-list-head p,
+.editor-header p,
+.catalogue-row small {
+  color: var(--soft);
+}
+.icon-field {
+  position: relative;
+  display: block;
+  width: min(100%, 290px);
+}
+.icon-field svg {
+  position: absolute;
+  top: 11px;
+  left: 10px;
+  color: var(--soft);
+  pointer-events: none;
+}
+.icon-field input {
+  padding-left: 34px;
+}
+.template-catalogue {
+  padding-block: 0;
+}
+.catalogue-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: 11px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  background: transparent;
+}
+.catalogue-row:last-child {
+  border-bottom: 0;
+}
+.catalogue-row:hover {
+  background: var(--subtle);
+}
+.catalogue-row small {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.catalogue-description {
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.trigger-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.trigger-row:first-child {
+  border-top: 0;
+}
+.trigger-row > summary {
+  cursor: pointer;
+}
+.trigger-row > summary > .status-chip {
+  margin-left: 8px;
+}
+.trigger-outputs {
+  border-left: 2px solid var(--accent-soft);
+  margin: 12px 0 0 8px;
+  padding-left: 10px;
+}
+.trigger-outputs .catalogue-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.editor-header {
+  padding-bottom: 5px;
+  align-items: end;
+}
+.editor-header h2 {
+  font-size: 22px;
+  margin: 3px 0;
+}
+.editor-header .back-link {
+  padding-left: 0;
+}
+.editor-columns {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(265px, 1fr) minmax(235px, 320px);
+  align-items: start;
+  gap: 12px;
+}
+.editor-columns > * {
+  min-width: 0;
+  padding: 13px;
+}
+.field-list {
+  max-height: 430px;
+  overflow-y: auto;
+  margin: 10px -2px 0;
+}
+.field-entry {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.field-entry:last-child {
+  border-bottom: 0;
+}
+.field-entry summary {
+  cursor: pointer;
+}
+.field-entry summary small,
+.field-type,
+.field-token small {
+  color: var(--soft);
+}
+.field-token {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  text-align: left;
+  gap: 4px;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  padding: 4px;
+}
+.field-token:hover {
+  background: var(--accent-soft);
+}
+.field-token span {
+  min-width: 0;
+}
+.field-token small,
+.field-type {
+  display: block;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.field-type {
+  padding-inline: 4px;
+}
+.field-example {
+  display: block;
+  color: var(--ink);
+  padding: 2px 4px;
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-example-missing {
+  color: var(--soft);
+}
+.template-form,
+.template-links {
+  display: grid;
+  gap: 10px;
+  margin-block-start: 14px;
+  justify-items: start;
+}
+.template-form > :is(label, section, div),
+.template-links > div {
+  width: 100%;
+}
+.template-item,
+.template-block {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+}
+.template-item > .tool-button {
+  justify-self: end;
+}
+.template-block-title {
+  align-items: center;
+}
+.template-block-title .button-row {
+  gap: 2px;
+}
+.template-block-title .tool-button {
+  min-height: 30px;
+  width: 30px;
+}
+.template-condition {
+  font-size: 12px;
+  color: var(--soft);
+}
+.template-block label,
+.template-item label,
+.template-canvas > label {
+  font-size: 12px;
+}
+.template-nested {
+  display: grid;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--accent-soft);
+}
+.template-options {
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.template-options > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+.template-options > :not(summary) {
+  margin-top: 8px;
+}
+.template-options summary span {
+  margin-left: 4px;
+  color: var(--soft);
+}
+.confirm-dialog.publication-dialog {
+  width: min(840px, calc(100vw - 32px));
+  max-width: none;
+}
+.publication-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 10px;
+}
+.publication-comparison h3 {
+  margin-bottom: 5px;
+}
+@media (max-width: 640px) {
+  .publication-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.template-add-control label {
+  flex: 1 1 120px;
+}
+.color-field,
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.color-field input {
+  width: 40px;
+  min-height: 30px;
+  padding: 2px;
+}
+.checkbox-field input {
+  width: auto;
+  min-height: 0;
+}
+.sample-picker {
+  margin: 11px 0;
+}
+.discord-preview {
+  display: grid;
+  gap: 8px;
+  border-radius: var(--radius);
+  background: #2a2b31;
+  padding: 10px;
+  color: #ebebee;
+  font-size: 13px;
+}
+.discord-preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.discord-avatar {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #66518a;
+  color: #fff;
+}
+.discord-preview-heading small {
+  font-size: 9px;
+  background: #5865a3;
+  color: #fff;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+.discord-card {
+  border: 1px solid #494950;
+  border-left: 3px solid #777882;
+  border-radius: var(--radius);
+  padding: 9px;
+  background: #35363c;
+  display: grid;
+  gap: 7px;
+}
+.discord-card small {
+  color: #c1c1c8;
+}
+.discord-copy p {
+  min-height: 1.15em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.discord-heading {
+  font-size: 15px;
+  font-weight: 720;
+}
+.discord-small {
+  font-size: 11px;
+  color: #c1c1c8;
+}
+.discord-quote {
+  border-left: 3px solid #777882;
+  padding-left: 6px;
+}
+.discord-timestamp,
+.discord-copy code {
+  background: #4a4b52;
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.discord-rule {
+  border: 0;
+  border-top: 1px solid #575861;
+  width: 100%;
+  margin: 2px 0;
+}
+.discord-space {
+  opacity: 0;
+}
+.discord-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.discord-button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  width: fit-content;
+  color: #eeeeef;
+  background: #4b4d57;
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.discord-section {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+}
+.discord-section > * {
+  min-width: 0;
+}
+.discord-image {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  border: 1px dashed #73747c;
+  border-radius: 4px;
+  background: #303137;
+  padding: 5px;
+  color: #c9c9cf;
+  font-size: 11px;
+}
+.discord-image.thumb {
+  width: 47px;
+  height: 47px;
+  min-height: 0;
+  flex: 0 0 47px;
+}
+.discord-gallery {
+  display: grid;
+  gap: 6px;
+}
+.discord-fields {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.discord-fields > div {
+  flex: 1 0 100%;
+}
+.discord-fields .discord-field-inline {
+  flex: 1 1 42%;
+}
+.discord-fields dt {
+  font-weight: 660;
+}
+
+.studio-test-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.template-test-dialog {
+  display: none;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.template-test-dialog[open],
+.pairing-controls {
+  display: grid;
+  gap: 10px;
+}
+.pairing-controls > button {
+  justify-self: start;
+}
+
+@media (max-width: 1120px) {
+  .editor-columns {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .field-picker {
+    grid-column: 1 / -1;
+  }
+  .field-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+    gap: 5px;
+    max-height: 190px;
+  }
+}
+@media (max-width: 680px) {
+  .editor-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catalogue-description {
+    display: none;
+  }
+  .catalogue-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

@@ -430,7 +430,7 @@ describe("persistent DM delivery", () => {
     ).resolves.toMatchObject({ duplicate: true });
   });
 
-  it("prunes retention periodically while always restoring only current cooldowns", () => {
+  it("keeps enough send history for a longer cooldown and prunes it periodically", () => {
     vi.useFakeTimers();
     const folder = mkdtempSync(join(tmpdir(), "fullparty-dm-retention-"));
     folders.push(folder);
@@ -463,6 +463,14 @@ describe("persistent DM delivery", () => {
       expect(
         inspect.prepare("SELECT COUNT(*) AS count FROM user_dm_jobs").get(),
       ).toMatchObject({ count: 1 });
+      expect(store.sentTimes(5000)).toEqual(new Map([["new", [Date.now()]]]));
+      expect([...store.sentTimes(60 * 60 * 1000).keys()]).toEqual([
+        "old",
+        "recent",
+        "new",
+      ]);
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      store.recordSent("latest", Date.now(), 5000);
       expect(
         inspect.prepare("SELECT COUNT(*) AS count FROM user_dm_sent_times").get(),
       ).toMatchObject({ count: 1 });

@@ -27,11 +27,41 @@ export type SchedulePostMessage = {
   allowedMentions: { parse: []; repliedUser?: false };
 };
 
+export type ScheduleDisplayRow = {
+  title: string;
+  start: string;
+  participants: string;
+  applications: string;
+  host?: string | undefined;
+  application_line?: string | undefined;
+  avatar?: string | undefined;
+  run_url?: string | undefined;
+  apply_url?: string | undefined;
+};
+
+export type GuildSchedulePresentation = {
+  message: SchedulePostMessage;
+  display: {
+    intro?: string | undefined;
+    overflow?: string | undefined;
+    footer?: string | undefined;
+    rows: ScheduleDisplayRow[];
+  };
+};
+
 export function createGuildUpcomingRunsPostMessage(
   response: unknown,
   fullpartyWebBaseUrl: string,
   format: ScheduleFormat = "plain",
 ): SchedulePostMessage {
+  return createGuildSchedulePresentation(response, fullpartyWebBaseUrl, format).message;
+}
+
+export function createGuildSchedulePresentation(
+  response: unknown,
+  fullpartyWebBaseUrl: string,
+  format: ScheduleFormat = "plain",
+): GuildSchedulePresentation {
   const runs = extractCollection(response, ["upcoming_runs", "runs", "items", "data"]);
   if (format === "expanded") {
     return createExpandedPost(response, runs, fullpartyWebBaseUrl);
@@ -39,54 +69,45 @@ export function createGuildUpcomingRunsPostMessage(
   const group = getGroupInfo(response, runs, fullpartyWebBaseUrl);
 
   if (runs.length === 0) {
+    const intro = noUpcomingRuns(group);
     return {
-      allowedMentions: {
-        parse: [],
-      },
-      content: group.name
-        ? `No upcoming FullParty runs were found for **${group.name}** right now.`
-        : "No upcoming FullParty runs were found right now.",
+      message: { allowedMentions: { parse: [] }, content: intro },
+      display: { intro, rows: [] },
     };
   }
 
-  const lines = [
-    group.name
-      ? `Here are the upcoming FullParty runs for **${group.name}**:`
-      : "Here are the upcoming FullParty runs:",
-    "",
-  ];
-  let hiddenRunCount = 0;
+  const intro = group.name
+    ? `Here are the upcoming FullParty runs for **${group.name}**:`
+    : "Here are the upcoming FullParty runs:";
+  const lines = [intro, ""];
+  const rows: ScheduleDisplayRow[] = [];
+  const footer = createFooter(group);
 
-  for (const [index, run] of runs.entries()) {
+  for (const run of runs) {
     const block = createRunBlock(run, fullpartyWebBaseUrl);
     const nextLines = [...lines, ...block.lines, ""];
-    const footer = createFooter(group);
 
     if (
       nextLines.join("\n").length + footer.length + truncationBuffer >
       discordMessageLimit
     ) {
-      hiddenRunCount = runs.length - index;
       break;
     }
 
     lines.push(...block.lines, "");
+    rows.push(block.row);
   }
 
-  if (hiddenRunCount > 0) {
-    lines.push(
-      `...and ${String(hiddenRunCount)} more upcoming ${hiddenRunCount === 1 ? "run" : "runs"}.`,
-      "",
-    );
-  }
-
-  lines.push(createFooter(group));
+  const overflow = moreRuns(runs.length - rows.length);
+  if (overflow) lines.push(overflow, "");
+  lines.push(footer);
 
   return {
-    allowedMentions: {
-      parse: [],
+    message: {
+      allowedMentions: { parse: [] },
+      content: truncateForDiscord(lines.join("\n"), discordMessageLimit),
     },
-    content: truncateForDiscord(lines.join("\n"), discordMessageLimit),
+    display: { intro, overflow, footer, rows },
   };
 }
 
@@ -94,10 +115,11 @@ function createExpandedPost(
   response: unknown,
   runs: Record<string, unknown>[],
   fullpartyWebBaseUrl: string,
-): SchedulePostMessage {
+): GuildSchedulePresentation {
   const group = getGroupInfo(response, runs, fullpartyWebBaseUrl, safeScheduleUrl);
   if (group.name) group.name = safeExpandedText(group.name, 120);
   const components: APIMessageTopLevelComponent[] = [];
+  const rows: ScheduleDisplayRow[] = [];
   const footer = createFooter(group);
   // Leave room for the overflow line and footer. Budget for custom emoji markup
   // before delivery resolves the icon aliases, including any aliases in run titles.
@@ -110,35 +132,50 @@ function createExpandedPost(
       break;
     }
     components.push(card.component);
+    rows.push(card.row);
     textBudget -= card.textLength;
     componentBudget -= card.componentCount;
   }
 
-  const hiddenRunCount = runs.length - components.length;
-  const summary =
-    runs.length === 0
-      ? group.name
-        ? `No upcoming FullParty runs were found for **${group.name}** right now.`
-        : "No upcoming FullParty runs were found right now."
-      : hiddenRunCount > 0
-        ? `...and ${String(hiddenRunCount)} more upcoming ${hiddenRunCount === 1 ? "run" : "runs"}.`
-        : undefined;
+  const intro = runs.length === 0 ? noUpcomingRuns(group) : undefined;
+  const overflow = moreRuns(runs.length - rows.length);
+  const summary = intro ?? overflow;
   components.push(expandedText([summary, footer].filter(Boolean).join("\n\n")));
 
   return {
-    flags: MessageFlags.IsComponentsV2,
-    allowedMentions: { parse: [], repliedUser: false },
-    components,
+    message: {
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [], repliedUser: false },
+      components,
+    },
+    display: { intro, overflow, footer, rows },
   };
+}
+
+function moreRuns(count: number): string | undefined {
+  if (count > 0)
+    return `...and ${String(count)} more upcoming ${count === 1 ? "run" : "runs"}.`;
+}
+
+function noUpcomingRuns(group: GuildPostGroupInfo): string {
+  return group.name
+    ? `No upcoming FullParty runs were found for **${group.name}** right now.`
+    : "No upcoming FullParty runs were found right now.";
 }
 
 function createExpandedRunCard(
   run: Record<string, unknown>,
   fullpartyWebBaseUrl: string,
-): { component: APIContainerComponent; componentCount: number; textLength: number } {
+): {
+  component: APIContainerComponent;
+  componentCount: number;
+  textLength: number;
+  row: ScheduleDisplayRow;
+} {
   const title = getRunTitle(run) ?? "Upcoming FullParty run";
   const target = getTargetProgPoint(run);
-  const heading = `## ${safeExpandedText(target ? `${title} - ${target}` : title, 220)}`;
+  const displayTitle = safeExpandedText(target ? `${title} - ${target}` : title, 220);
+  const heading = `## ${displayTitle}`;
   const startsAt = formatDiscordDateTime(getStartsAt(run)) ?? "Time TBD";
   const runUrl = getRunUrl(run, fullpartyWebBaseUrl);
   const applyUrl = getApplyUrl(run, fullpartyWebBaseUrl, safeScheduleUrl);
@@ -152,9 +189,14 @@ function createExpandedRunCard(
     }
   }
   const host = getExpandedHostLabel(run);
+  const participants = formatParticipantCount(run);
+  const applications = formatApplicationCount(run).replace(
+    / Applications$/u,
+    " Application(s)",
+  );
   const details = [
     `:fpclock: **Scheduled Start:** ${startsAt}`,
-    `:fpnametag: ${formatParticipantCount(run)} - ${formatApplicationCount(run).replace(/ Applications$/u, " Application(s)")}`,
+    `:fpnametag: ${participants} - ${applications}`,
     `:fpatsymbol: Hosted By ${host}`,
   ].join("\n");
   const avatarUrl = getHostAvatarUrl(run, fullpartyWebBaseUrl);
@@ -183,6 +225,16 @@ function createExpandedRunCard(
     component,
     componentCount: (avatarUrl ? 5 : 3) + (buttons.length ? 1 + buttons.length : 0),
     textLength: expandedTextLength(heading) + expandedTextLength(details),
+    row: {
+      title: displayTitle,
+      start: startsAt,
+      participants,
+      applications,
+      host,
+      avatar: avatarUrl,
+      run_url: runUrl,
+      apply_url: applyUrl,
+    },
   };
 }
 
@@ -252,6 +304,7 @@ function createRunBlock(
   fullpartyWebBaseUrl: string,
 ): {
   lines: string[];
+  row: ScheduleDisplayRow;
 } {
   const title = getRunTitle(run) ?? "Upcoming FullParty run";
   const targetProgPoint = getTargetProgPoint(run);
@@ -262,13 +315,23 @@ function createRunBlock(
     ? createSuppressedEmbedMarkdownLink("Apply Here", applyUrl)
     : "Apply on FullParty";
   const host = getHostLabel(run);
+  const participants = formatParticipantCount(run);
+  const applications = formatApplicationCount(run);
+  const applicationLine = host ? `Hosted by ${host.label} - ${applyLine}` : applyLine;
 
   return {
     lines: [
       `**${titleWithProgPoint}**`,
-      `${formatParticipantCount(run)} - ${formatApplicationCount(run)} - ${startsAt}`,
-      host ? `Hosted by ${host.label} - ${applyLine}` : applyLine,
+      `${participants} - ${applications} - ${startsAt}`,
+      applicationLine,
     ],
+    row: {
+      title: titleWithProgPoint,
+      start: startsAt,
+      participants,
+      applications,
+      application_line: applicationLine,
+    },
   };
 }
 

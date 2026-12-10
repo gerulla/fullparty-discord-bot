@@ -1,11 +1,44 @@
-import type { z } from "zod";
+import { z } from "zod";
+import type {
+  ActivityKind,
+  AnnouncementRenderRequest,
+  GuildSettingsChange,
+  MessageTemplate,
+  OperationalChange,
+  TemplateFixture,
+  TemplateTestRequest,
+} from "../../../src/shared/contracts.js";
 import {
+  activityDetailSchema,
+  activityPageSchema,
+  adminAccountSchema,
+  adminDiscordIdSchema,
+  adminLoginResultSchema,
+  adminSystemSnapshotSchema,
+  consolePageSchema,
   announcementBatchResponseSchema,
   announcementOverviewResponseSchema,
   announcementPreviewResponseSchema,
+  announcementRenderResponseSchema,
   dashboardResponseSchema,
+  dmQueueOverviewSchema,
+  guildCacheQueueSchema,
+  guildDirectorySchema,
+  guildMemberDirectorySchema,
+  guildResourceResponseSchema,
+  guildWorkspaceSchema,
+  discordPairingChallengeSchema,
   memberCacheRefreshResponseSchema,
+  operationalConfigurationSchema,
+  operationalDiagnosticsSchema,
+  operationalPreviewSchema,
   runtimeLogsResponseSchema,
+  templateEditorSchema,
+  templatePreviewSchema,
+  templateTestOutcomeSchema,
+  templateTestTargetsSchema,
+  templateTargetSchema,
+  templateTriggerSchema,
 } from "../../../src/shared/schemas.js";
 
 export class AdminApiError extends Error {
@@ -26,34 +59,130 @@ export class AdminApiClient {
     private readonly timeoutMs = 15_000,
   ) {}
 
-  public getDashboard(token: string, signal?: AbortSignal) {
-    return this.request("metrics", token, dashboardResponseSchema, "GET", signal);
+  public getDashboard(signal?: AbortSignal) {
+    return this.request("metrics", dashboardResponseSchema, "GET", signal);
   }
 
-  public getLogs(token: string, signal?: AbortSignal) {
+  public getActivity(kind: ActivityKind, params: URLSearchParams, signal?: AbortSignal) {
     return this.request(
-      "logs?limit=10000",
-      token,
-      runtimeLogsResponseSchema,
+      `activity/${kind}?${params.toString()}`,
+      z.object({ data: activityPageSchema }),
       "GET",
       signal,
     );
   }
 
-  public refreshMemberCache(token: string, signal?: AbortSignal) {
+  public getActivityDetail(kind: ActivityKind, id: number, signal?: AbortSignal) {
+    return this.request(
+      `activity/${kind}/${String(id)}`,
+      z.object({ data: activityDetailSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getDmQueueOverview(signal?: AbortSignal) {
+    return this.request(
+      "activity/dm-queue-overview",
+      z.object({ data: dmQueueOverviewSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getGuildDirectory(params: URLSearchParams, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace?${params.toString()}`,
+      z.object({ data: guildDirectorySchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getGuildWorkspace(id: string, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}`,
+      z.object({ data: guildWorkspaceSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getGuildResources(id: string, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}/resources`,
+      z.object({ data: guildResourceResponseSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public saveGuildSettings(
+    id: string,
+    change: GuildSettingsChange,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}/settings`,
+      z.object({ data: guildResourceResponseSchema }),
+      "POST",
+      signal,
+      change,
+    );
+  }
+
+  public refreshGuildCache(id: string, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}/cache-refresh`,
+      z.object({ data: guildCacheQueueSchema }),
+      "POST",
+      signal,
+    );
+  }
+
+  public startGuildLookup(id: string, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}/members`,
+      z.object({ data: guildMemberDirectorySchema }),
+      "POST",
+      signal,
+    );
+  }
+
+  public getGuildMembers(id: string, params: URLSearchParams, signal?: AbortSignal) {
+    return this.request(
+      `guild-workspace/${encodeURIComponent(id)}/members?${params.toString()}`,
+      z.object({ data: guildMemberDirectorySchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getLogs(signal?: AbortSignal) {
+    return this.request("logs?limit=10000", runtimeLogsResponseSchema, "GET", signal);
+  }
+
+  public getConsole(params: URLSearchParams, signal?: AbortSignal) {
+    return this.request(
+      `console?${params.toString()}`,
+      z.object({ data: consolePageSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public refreshMemberCache(signal?: AbortSignal) {
     return this.request(
       "guild-member-cache/refresh",
-      token,
       memberCacheRefreshResponseSchema,
       "POST",
       signal,
     );
   }
 
-  public getAnnouncements(token: string, signal?: AbortSignal) {
+  public getAnnouncements(signal?: AbortSignal) {
     return this.request(
       "announcements",
-      token,
       announcementOverviewResponseSchema,
       "GET",
       signal,
@@ -61,13 +190,11 @@ export class AdminApiClient {
   }
 
   public previewAnnouncement(
-    token: string,
     body: { messageJson: string; requestId: string },
     signal?: AbortSignal,
   ) {
     return this.request(
       "announcements/preview",
-      token,
       announcementPreviewResponseSchema,
       "POST",
       signal,
@@ -75,14 +202,22 @@ export class AdminApiClient {
     );
   }
 
+  public renderAnnouncement(body: AnnouncementRenderRequest, signal?: AbortSignal) {
+    return this.request(
+      "announcements/render",
+      announcementRenderResponseSchema,
+      "POST",
+      signal,
+      body,
+    );
+  }
+
   public broadcastAnnouncement(
-    token: string,
     body: { messageJson: string; requestId: string; targetsRevision: string },
     signal?: AbortSignal,
   ) {
     return this.request(
       "announcements/broadcast",
-      token,
       announcementBatchResponseSchema,
       "POST",
       signal,
@@ -90,9 +225,268 @@ export class AdminApiClient {
     );
   }
 
-  private async request<T>(
+  public getSession(signal?: AbortSignal) {
+    return this.request(
+      "auth/session",
+      z.object({ data: adminAccountSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getTemplateTestTargets(signal?: AbortSignal) {
+    return this.request(
+      "templates/test-targets",
+      z.object({ data: templateTestTargetsSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public sendTemplateTest(
+    key: string,
+    command: TemplateTestRequest,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `templates/${encodeURIComponent(key)}/test`,
+      z.object({ data: templateTestOutcomeSchema }),
+      "POST",
+      signal,
+      command,
+    );
+  }
+
+  public beginDiscordPairing(signal?: AbortSignal) {
+    return this.request(
+      "discord-identity/begin",
+      z.object({ data: discordPairingChallengeSchema }),
+      "POST",
+      signal,
+    );
+  }
+
+  public confirmDiscordPairing(code: string, signal?: AbortSignal) {
+    return this.request(
+      "discord-identity/confirm",
+      z.object({ data: z.object({ discordId: adminDiscordIdSchema }) }),
+      "POST",
+      signal,
+      { code },
+    );
+  }
+
+  public disconnectDiscord(signal?: AbortSignal) {
+    return this.request(
+      "discord-identity/disconnect",
+      z.object({ data: z.object({ discordId: z.null() }) }),
+      "POST",
+      signal,
+    );
+  }
+
+  public signIn(body: { username: string; password: string }, signal?: AbortSignal) {
+    return this.request(
+      "auth/sign-in",
+      z.object({ data: adminLoginResultSchema }),
+      "POST",
+      signal,
+      body,
+    );
+  }
+
+  public verifyCode(code: string, signal?: AbortSignal) {
+    return this.request(
+      "auth/verify",
+      z.object({ data: adminLoginResultSchema }),
+      "POST",
+      signal,
+      { code },
+    );
+  }
+
+  public enroll(body: { enrollment: string; password: string }, signal?: AbortSignal) {
+    return this.request(
+      "auth/enroll",
+      z.object({ data: z.object({ enrolled: z.literal(true) }) }),
+      "POST",
+      signal,
+      body,
+    );
+  }
+
+  public signOut() {
+    return this.request(
+      "auth/sign-out",
+      z.object({ data: z.object({ signedOut: z.literal(true) }) }),
+      "POST",
+    );
+  }
+
+  public getSystem(signal?: AbortSignal) {
+    return this.request(
+      "system",
+      z.object({ data: adminSystemSnapshotSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getConfiguration(signal?: AbortSignal) {
+    return this.request(
+      "configuration",
+      z.object({ data: operationalConfigurationSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public previewConfiguration(change: OperationalChange) {
+    return this.request(
+      "configuration/preview",
+      z.object({ data: operationalPreviewSchema }),
+      "POST",
+      undefined,
+      change,
+    );
+  }
+
+  public applyConfiguration(change: OperationalChange) {
+    return this.request(
+      "configuration/apply",
+      z.object({ data: operationalConfigurationSchema }),
+      "POST",
+      undefined,
+      { ...change, confirm: true },
+    );
+  }
+
+  public updateDebug(
+    change: { action: "start"; minutes: 5 | 15 | 30 } | { action: "stop" },
+  ) {
+    return this.request(
+      "configuration/debug",
+      z.object({ data: operationalConfigurationSchema }),
+      "POST",
+      undefined,
+      change,
+    );
+  }
+
+  public runConfigurationDiagnostics() {
+    return this.request(
+      "configuration/diagnostics",
+      z.object({ data: operationalDiagnosticsSchema }),
+      "POST",
+    );
+  }
+
+  public restartBot(requestId: string) {
+    return this.request(
+      "system/restart",
+      z.object({ data: adminSystemSnapshotSchema }),
+      "POST",
+      undefined,
+      {
+        requestId,
+        confirm: true,
+      },
+    );
+  }
+
+  public listAccounts(signal?: AbortSignal) {
+    return this.request(
+      "accounts",
+      z.object({ data: z.array(adminAccountSchema) }),
+      "GET",
+      signal,
+    );
+  }
+
+  public inviteStaff(username: string) {
+    return this.request(
+      "accounts",
+      z.object({ data: z.object({ enrollment: z.string() }) }),
+      "POST",
+      undefined,
+      { username },
+    );
+  }
+
+  public resetStaff(id: string) {
+    return this.request(
+      `accounts/${encodeURIComponent(id)}/reset`,
+      z.object({ data: z.object({ enrollment: z.string() }) }),
+      "POST",
+    );
+  }
+
+  public disableStaff(id: string) {
+    return this.request(
+      `accounts/${encodeURIComponent(id)}/disable`,
+      z.object({ data: z.object({ disabled: z.literal(true) }) }),
+      "POST",
+    );
+  }
+
+  public getTemplateCatalogue(signal?: AbortSignal) {
+    return this.request(
+      "templates",
+      z.object({
+        data: z.object({
+          targets: z.array(templateTargetSchema),
+          triggers: z.array(templateTriggerSchema),
+        }),
+      }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getTemplate(key: string, signal?: AbortSignal) {
+    return this.request(
+      `templates/${encodeURIComponent(key)}`,
+      z.object({ data: templateEditorSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public previewTemplate(
+    key: string,
+    definition: MessageTemplate,
+    fixture: TemplateFixture,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `templates/${encodeURIComponent(key)}/preview`,
+      z.object({ data: templatePreviewSchema }),
+      "POST",
+      signal,
+      {
+        definition,
+        fixture,
+      },
+    );
+  }
+
+  public mutateTemplate(
+    key: string,
+    action: "draft" | "discard" | "publish" | "restore",
+    body: { version: number; definition?: MessageTemplate; revision?: number | null },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `templates/${encodeURIComponent(key)}/${action}`,
+      z.object({ data: templateEditorSchema }),
+      "POST",
+      signal,
+      body,
+    );
+  }
+
+  public async request<T>(
     path: string,
-    token: string,
     schema: z.ZodType<T>,
     method: "GET" | "POST",
     signal?: AbortSignal,
@@ -109,11 +503,11 @@ export class AdminApiClient {
       const response = await this.fetcher(`/admin/api/${path}`, {
         headers: {
           accept: "application/json",
-          authorization: `Bearer ${token}`,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         method,
+        credentials: "same-origin",
         signal: controller.signal,
         redirect: "error",
       });
@@ -124,10 +518,10 @@ export class AdminApiClient {
             ? (details as Record<string, unknown>)
             : undefined;
         throw new AdminApiError(
-          response.status === 401
-            ? "Invalid or expired token. Please log in again."
-            : typeof apiError?.message === "string"
-              ? apiError.message.slice(0, 1_000)
+          typeof apiError?.message === "string"
+            ? apiError.message.slice(0, 1_000)
+            : response.status === 401
+              ? "Sign in to continue."
               : `Admin API request failed (${String(response.status)}).`,
           response.status,
           typeof apiError?.error === "string"

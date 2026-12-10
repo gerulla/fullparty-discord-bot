@@ -8,8 +8,11 @@ import { join } from "node:path";
 import type { MessageCreateOptions } from "discord.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AdminStore } from "@fullparty/admin";
+import { ActivityQueries, SqliteAdminStore, type AdminStore } from "@fullparty/admin";
+import { activityQuerySchema } from "@fullparty/admin/schemas";
 import type { BotContext } from "../src/bot/context.js";
+import { openSqliteDatabase } from "../src/database/sqlite.js";
+import { deliverStoredDm } from "../src/dm/deliveryService.js";
 import { SqliteDmQueueStore } from "../src/dm/queueStore.js";
 import { UserDmRateLimiter } from "../src/dm/userDmRateLimiter.js";
 import { replyWithAutomationFailureDetails } from "../src/guildAutomation/automationFailureDetails.js";
@@ -20,6 +23,8 @@ import { createWebhookServer, stopWebhookServer } from "../src/http/server.js";
 import type { WebhookServerOptions } from "../src/http/types.js";
 import { createRuntimeLogBuffer } from "../src/lib/runtimeLogBuffer.js";
 import { LatestPayloadStore } from "../src/payloads/latestPayloadStore.js";
+import { TemplatePresentation } from "../src/messageTemplates/presentation.js";
+import { MessageTemplateStore } from "../src/messageTemplates/store.js";
 
 describe("Fullparty webhook server", () => {
   const servers: Server[] = [];
@@ -55,6 +60,29 @@ describe("Fullparty webhook server", () => {
       },
       status: 200,
     });
+  });
+
+  it("reports split-service readiness against the loaded release without changing the health route", async () => {
+    let ready = false;
+    const revision = "0123456789abcdef0123456789abcdef01234567";
+    const baseUrl = await listen(
+      createTestServer({
+        separateAdmin: true,
+        readiness: () => ({ ready, revision }),
+      }),
+    );
+    await expect(fetchJson(`${baseUrl}/ready`)).resolves.toMatchObject({
+      body: { ready: false, revision },
+      status: 503,
+    });
+    await expect(fetchJson(`${baseUrl}/health`)).resolves.toMatchObject({ status: 200 });
+    ready = true;
+    await expect(fetchJson(`${baseUrl}/ready`)).resolves.toMatchObject({
+      body: { ready: true, revision },
+      status: 200,
+    });
+    const legacy = await listen(createTestServer());
+    await expect(fetchJson(`${legacy}/ready`)).resolves.toMatchObject({ status: 404 });
   });
 
   it("reports degraded health when recent failures exist", async () => {
@@ -1519,6 +1547,107 @@ describe("Fullparty webhook server", () => {
       limiter.stop();
       await limiter.waitForIdle();
       store.close();
+    }
+  });
+
+  it("traces an accepted webhook to the failed Discord attempt after its DM worker restarts", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "fullparty-webhook-trace-"));
+    tempDirs.push(directory);
+    const databasePath = join(directory, "fixture.sqlite");
+    const db = openSqliteDatabase(databasePath);
+    const adminStore = new SqliteAdminStore(db);
+    const activity = new ActivityQueries(db);
+    const store = new SqliteDmQueueStore(databasePath);
+    const context = createContext();
+    context.adminStore = adminStore;
+    context.messageTemplates = new TemplatePresentation(
+      new MessageTemplateStore(db),
+      context.logger,
+    );
+    const paused = new UserDmRateLimiter({
+      startPaused: true,
+      store,
+      logger: context.logger,
+    });
+    const send = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error("Cannot send messages to this user."), {
+          code: 50007,
+          status: 403,
+        }),
+      ),
+    );
+    const client = {
+      users: { fetch: () => Promise.resolve({ send }) },
+    } as unknown as WebhookServerOptions["client"];
+    context.userDmRateLimiter = paused;
+    const baseUrl = await listen(
+      createTestServer({ context, client, separateAdmin: true }),
+    );
+    let restored: UserDmRateLimiter | undefined;
+    try {
+      const response = await postAction(baseUrl, {
+        event: "discord.notification.delivery",
+        id: "fixture-notification",
+        data: {
+          type: "assignments.assigned",
+          category: "assignments",
+          discord_user: { id: "234567890123456789" },
+          notification: { type: "assignments.assigned", category: "assignments" },
+          notification_delivery_id: 123,
+          notification_event_id: 456,
+        },
+      });
+      expect(response.status).toBe(200);
+      expect(send).not.toHaveBeenCalled();
+      const record = activity.list(
+        "events",
+        activityQuerySchema.parse({ q: "fixture-notification" }),
+      ).rows[0];
+      if (!record?.trace) throw new Error("Missing persisted webhook trace");
+      expect(store.pending()[0]?.payload.metadata.traceId).toBe(record.trace);
+      paused.stop();
+      await paused.waitForIdle();
+      restored = new UserDmRateLimiter({
+        store,
+        logger: context.logger,
+        startPaused: true,
+      });
+      restored.restore((job) => deliverStoredDm({ client, context }, job));
+      restored.resume();
+      await vi.waitFor(() => {
+        expect(activity.detail("events", record.id)?.related).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              kind: "dms",
+              status: "failed",
+              code: "50007",
+              trace: record.trace,
+            }),
+            expect.objectContaining({
+              kind: "dm-queue",
+              status: "failed",
+              trace: record.trace,
+            }),
+          ]),
+        );
+      });
+      const failure = activity.list(
+        "dms",
+        activityQuerySchema.parse({ trace: record.trace, status: "failed" }),
+      ).rows[0];
+      if (!failure) throw new Error("Missing failed DM activity");
+      expect(activity.detail("dms", failure.id)?.facts).toContainEqual({
+        label: "Presentation",
+        value: "Built-in",
+      });
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      paused.stop();
+      restored?.stop();
+      await restored?.waitForIdle();
+      store.close();
+      db.close();
     }
   });
 
@@ -3595,6 +3724,7 @@ function createAdminStore(overrides: Partial<AdminStore> = {}): AdminStore {
           events24h: 0,
           eventsFailed24h: 0,
           failures24h: 0,
+          healthFailures24h: 0,
           guildMessagesFailed24h: 0,
           guildMessagesSent24h: 0,
         },

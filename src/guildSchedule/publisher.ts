@@ -10,8 +10,13 @@ import {
 import { z } from "zod";
 import type { BotContext } from "../bot/context.js";
 import { resolveV2MessageIcons } from "../discord/v2.js";
-import { createGuildUpcomingRunsPostMessage } from "../fullparty/discordGuildRunPosts.js";
+import { createGuildSchedulePresentation } from "../fullparty/discordGuildRunPosts.js";
 import { getDiscordApiErrorCode } from "../lib/errors.js";
+import {
+  presentTemplate,
+  type TemplatePresentationPort,
+} from "../messageTemplates/presentation.js";
+import { hookOutput, scheduleVariables } from "../messageTemplates/webhooks.js";
 import type { ScheduleJob, SqliteGuildScheduleStore } from "./store.js";
 
 export class ScheduleRefreshError extends Error {
@@ -32,13 +37,17 @@ const runsResponseSchema = z.looseObject({
 export class GuildSchedulePublisher {
   public constructor(
     private readonly client: Client,
-    private readonly context: Pick<BotContext, "fullparty" | "fullpartyWebBaseUrl">,
+    private readonly context: Pick<
+      BotContext,
+      "fullparty" | "fullpartyWebBaseUrl" | "messageTemplates"
+    >,
     private readonly store: Pick<SqliteGuildScheduleStore, "clearMessage">,
   ) {}
 
   public async replace(
     job: ScheduleJob,
     canContinue: () => boolean,
+    templates?: TemplatePresentationPort,
   ): Promise<string | undefined> {
     const channel = await this.getChannel(job.channel_id, job.guild_id);
     const bot = channel.guild.members.me ?? (await channel.guild.members.fetchMe());
@@ -68,10 +77,23 @@ export class GuildSchedulePublisher {
       response.meta.discord_guild_id !== job.guild_id
     )
       throw new Error("FullParty returned a schedule for a different guild.");
-    const message = createGuildUpcomingRunsPostMessage(
+    const { message: original, display } = createGuildSchedulePresentation(
       response,
       this.context.fullpartyWebBaseUrl,
       job.schedule_format,
+    );
+    const message = presentTemplate(
+      templates ? { messageTemplates: templates } : this.context,
+      job.schedule_format === "expanded"
+        ? hookOutput.scheduleExpanded
+        : hookOutput.schedulePlain,
+      original,
+      scheduleVariables(
+        response,
+        job.guild_id,
+        this.context.fullpartyWebBaseUrl,
+        display,
+      ),
     );
     if (!canContinue()) return undefined;
 
@@ -83,7 +105,10 @@ export class GuildSchedulePublisher {
     const sent = await channel.send({
       ...resolveV2MessageIcons(message, this.client),
       allowedMentions: { parse: [] },
-      flags: (message.flags ?? 0) | MessageFlags.SuppressNotifications,
+      flags:
+        typeof message.flags === "number" && message.flags & MessageFlags.IsComponentsV2
+          ? MessageFlags.IsComponentsV2 | MessageFlags.SuppressNotifications
+          : MessageFlags.SuppressNotifications,
       nonce: createHash("sha256")
         .update(
           `${job.guild_id}:${String(job.revision)}:${job.last_refreshed_at ?? "initial"}`,

@@ -14,6 +14,27 @@ const urlString = z.preprocess(
 
 export const appConfigSchema = z.object({
   ADMIN_API_TOKEN: optionalNonEmptyString,
+  ADMIN_BOT_BRIDGE_PORT: z.coerce.number().int().min(1024).max(65_535).default(3002),
+  ADMIN_BOT_BRIDGE_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,128}$/u)
+    .optional(),
+  ADMIN_ROOT_DISCORD_USER_ID: z
+    .string()
+    .regex(/^[1-9][0-9]{16,19}$/u)
+    .optional(),
+  ADMIN_TEMPLATE_TEST_CHANNEL_IDS: z
+    .string()
+    .default("")
+    .transform((value) => [
+      ...new Set(
+        value
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    ])
+    .pipe(z.array(z.string().regex(/^[1-9][0-9]{16,19}$/u)).max(25)),
   BOT_FAILURE_LOG_PATH: nonEmptyString.default(
     "data/fullparty-discord-bot-failures.jsonl",
   ),

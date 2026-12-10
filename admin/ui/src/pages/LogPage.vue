@@ -1,63 +1,168 @@
 <script setup lang="ts">
+import { ArrowDown, Pause, Play, Search } from "@lucide/vue";
+import { reactive, ref, watch } from "vue";
 import { useDashboardContext } from "../composables/dashboardContext.js";
-import { formatNumber, formatLogTime } from "../lib/formatters.js";
-const { runtimeLogs, runtimeLogMeta, isLogLoading, logErrorMessage, refreshLogs } =
-  useDashboardContext();
+import { formatLogTime, formatNumber, humanizeKey } from "../lib/formatters.js";
+
+const {
+  runtimeLogs,
+  retentionDays,
+  isLogLoading,
+  logErrorMessage,
+  logMode,
+  logMissed,
+  olderCursor,
+  logFilters,
+  applyLogFilters,
+  activeSearch,
+  browseOlderLogs,
+  pauseLogs,
+  resumeLogs,
+} = useDashboardContext();
+const draft = reactive({ ...logFilters.value });
+const expanded = ref("");
+watch(
+  activeSearch,
+  (value) => {
+    const params = new URLSearchParams(value);
+    if (!value) return;
+    Object.assign(draft, {
+      q: params.get("q")?.slice(0, 120) ?? "",
+      from: params.get("from") ?? "",
+      through: params.get("through") ?? "",
+      level: params.get("level") ?? "",
+      guild: params.get("guild") ?? "",
+    });
+    applyLogFilters(draft);
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <section class="section-grid">
-    <article class="panel wide log-panel">
-      <div class="panel-heading">
-        <div>
-          <h2>Console Log</h2>
-          <p>
-            Live process output, newest first. The bot shows the latest
-            {{ formatNumber(runtimeLogMeta?.maxLines ?? 10000) }} lines here and stores
-            console logs for {{ formatNumber(runtimeLogMeta?.retentionDays ?? 30) }} days.
-          </p>
-        </div>
-        <span class="status-chip healthy">
-          {{ isLogLoading ? "Refreshing" : "Live" }}
-        </span>
+  <section class="console-layout" aria-label="Retained bot logs">
+    <header class="console-head">
+      <div>
+        <h2>Bot process</h2>
+        <p>
+          {{ retentionDays }}-day history <span aria-hidden="true">·</span> Newest first
+        </p>
       </div>
-
-      <div class="log-toolbar">
-        <span>
-          Showing {{ formatNumber(runtimeLogs.length) }} of
-          {{ formatNumber(runtimeLogMeta?.totalBuffered ?? runtimeLogs.length) }}
-          buffered line(s)
+      <div class="button-row">
+        <span
+          class="runtime-pill"
+          :data-state="
+            logErrorMessage ? 'unknown' : logMode === 'live' ? 'online' : 'starting'
+          "
+        >
+          <i aria-hidden="true"></i
+          >{{
+            logErrorMessage
+              ? "Unavailable"
+              : logMode === "live"
+                ? "Following"
+                : logMode === "paused"
+                  ? "Paused"
+                  : "History"
+          }}
         </span>
         <button
+          v-if="logMode === 'live'"
           class="inline-button"
           type="button"
-          :disabled="isLogLoading"
-          @click="refreshLogs"
+          @click="pauseLogs"
         >
-          {{ isLogLoading ? "Refreshing..." : "Refresh now" }}
+          <Pause :size="16" /> Pause
+        </button>
+        <button v-else class="inline-button" type="button" @click="resumeLogs">
+          <Play :size="16" /> Follow live
         </button>
       </div>
-
-      <p v-if="logErrorMessage" class="error-message" role="alert">
-        {{ logErrorMessage }}
+    </header>
+    <form class="console-filters" @submit.prevent="applyLogFilters(draft)">
+      <label
+        >Search logs<input
+          v-model="draft.q"
+          type="search"
+          maxlength="120"
+          placeholder="Message or request ID"
+      /></label>
+      <label
+        >Level<select v-model="draft.level">
+          <option value="">All levels</option>
+          <option value="error">Error</option>
+          <option value="warn">Warning</option>
+          <option value="info">Info</option>
+          <option value="log">Log</option>
+          <option value="debug">Debug</option>
+        </select></label
+      >
+      <label
+        >Server ID<input
+          v-model="draft.guild"
+          inputmode="numeric"
+          pattern="[1-9][0-9]{16,19}"
+      /></label>
+      <label
+        >From (UTC)<input
+          v-model="draft.from"
+          type="date"
+          :max="draft.through || undefined"
+      /></label>
+      <label
+        >Through (UTC)<input
+          v-model="draft.through"
+          type="date"
+          :min="draft.from || undefined"
+      /></label>
+      <button class="inline-button" type="submit"><Search :size="16" /> Filter</button>
+    </form>
+    <p v-if="logErrorMessage" class="error-message" role="alert">{{ logErrorMessage }}</p>
+    <p v-if="logMissed" class="console-notice" role="status">
+      More entries arrived than fit in the live view. Browse older entries to review them.
+    </p>
+    <div
+      class="log-stream console-output"
+      role="region"
+      aria-label="Console entries"
+      tabindex="0"
+    >
+      <p v-if="runtimeLogs.length === 0" class="console-empty" role="status">
+        {{ isLogLoading ? "Loading retained logs..." : "No logs match these filters." }}
       </p>
-
-      <div v-if="runtimeLogs.length === 0" class="empty-state">
-        No console output has been captured yet.
-      </div>
-
-      <div v-else class="log-stream" aria-live="polite">
-        <article
-          v-for="entry in runtimeLogs"
-          :key="entry.id"
-          class="log-row"
-          :class="entry.level"
-        >
+      <article v-for="entry in runtimeLogs" :key="entry.id" class="console-entry">
+        <div class="log-row" :class="entry.level">
           <time :datetime="entry.timestamp">{{ formatLogTime(entry.timestamp) }}</time>
-          <span>{{ entry.level }}</span>
-          <code>{{ entry.message }}</code>
-        </article>
-      </div>
-    </article>
+          <span>{{ entry.level.toUpperCase() }}</span>
+          <button
+            v-if="Object.keys(entry.context).length"
+            class="console-message"
+            type="button"
+            :aria-expanded="expanded === entry.id"
+            @click="expanded = expanded === entry.id ? '' : entry.id"
+          >
+            {{ entry.message }}
+          </button>
+          <code v-else>{{ entry.message }}</code>
+        </div>
+        <dl v-if="entry.id === expanded" class="console-context compact-details">
+          <div v-for="(value, key) in entry.context" :key="key">
+            <dt>{{ humanizeKey(key) }}</dt>
+            <dd>{{ value }}</dd>
+          </div>
+        </dl>
+      </article>
+    </div>
+    <footer class="console-foot">
+      <span>{{ formatNumber(runtimeLogs.length) }} entries shown</span>
+      <button
+        class="inline-button"
+        type="button"
+        :disabled="!olderCursor || isLogLoading"
+        @click="browseOlderLogs"
+      >
+        <ArrowDown :size="16" /> Older entries
+      </button>
+    </footer>
   </section>
 </template>

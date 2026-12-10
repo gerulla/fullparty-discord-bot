@@ -1,15 +1,20 @@
 <script setup lang="ts">
+import { Braces, Code2, Layers2, Send, SquarePen } from "@lucide/vue";
 import { computed } from "vue";
 import type {
   AnnouncementBatch,
   AnnouncementDelivery,
 } from "../../../src/shared/contracts.js";
 import { useDashboardContext } from "../composables/dashboardContext.js";
+import AnnouncementLayout from "../components/AnnouncementLayout.vue";
+import DiscordPreview from "../components/templates/DiscordPreview.vue";
 import { formatDateTime, formatNumber, humanizeKey } from "../lib/formatters.js";
 import updateDraft from "../templates/bot-update.json";
 
 const {
   announcementJson,
+  announcementMode,
+  announcementRenderBusy,
   announcementOverview,
   announcementError,
   announcementNotice,
@@ -47,6 +52,7 @@ const canBroadcast = computed(
 
 function loadDraft(): void {
   announcementJson.value = JSON.stringify(updateDraft, null, 2);
+  announcementMode.value = "source";
 }
 
 function countLabel(count: number, singular: string): string {
@@ -73,32 +79,74 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
       <div class="panel-heading">
         <div>
           <h2>Write an announcement</h2>
-          <p>Paste a Discord message JSON, including Components V2 or embeds.</p>
+          <p>Broadcast to the configured Bot Log Channels.</p>
         </div>
         <button class="inline-button" type="button" :disabled="isBusy" @click="loadDraft">
-          Load update draft
+          <Braces :size="16" /> Load update draft
         </button>
       </div>
-      <label for="announcement-json">Message JSON</label>
-      <textarea
-        id="announcement-json"
-        v-model="announcementJson"
-        class="announcement-json"
-        spellcheck="false"
-        autocomplete="off"
-        :disabled="isBusy"
-        :aria-invalid="Boolean(parsedAnnouncement.error)"
-        aria-describedby="announcement-json-help"
-        placeholder='{"content": "Hello from FullParty!"}'
-      ></textarea>
-      <p id="announcement-json-help" class="helper-message">
-        Preview goes only to the configured bot owner's DMs. The server announcement goes
-        to server channels only; it never sends DMs to members. Mentions do not ping
-        anyone.
-      </p>
-      <p v-if="parsedAnnouncement.error" class="error-message" role="alert">
-        {{ parsedAnnouncement.error }}
-      </p>
+      <div class="announcement-workspace">
+        <fieldset
+          :disabled="isBusy"
+          class="announcement-inputs"
+          aria-label="Announcement layout"
+        >
+          <div
+            class="segmented-control announcement-modes"
+            role="group"
+            aria-label="Authoring mode"
+          >
+            <button
+              type="button"
+              :aria-pressed="announcementMode === 'components'"
+              @click="announcementMode = 'components'"
+            >
+              <Layers2 :size="15" /> Components
+            </button>
+            <button
+              type="button"
+              :aria-pressed="announcementMode === 'classic'"
+              @click="announcementMode = 'classic'"
+            >
+              <SquarePen :size="15" /> Classic
+            </button>
+            <button
+              type="button"
+              :aria-pressed="announcementMode === 'source'"
+              @click="announcementMode = 'source'"
+            >
+              <Code2 :size="15" /> JSON
+            </button>
+          </div>
+          <label v-if="announcementMode === 'source'" class="announcement-source"
+            >Message JSON
+            <textarea
+              v-model="announcementJson"
+              class="announcement-json"
+              spellcheck="false"
+              autocomplete="off"
+              :aria-invalid="Boolean(parsedAnnouncement.error)"
+              placeholder='{"content": "Hello from FullParty!"}'
+            ></textarea>
+          </label>
+          <AnnouncementLayout v-else />
+        </fieldset>
+        <aside class="announcement-preview" aria-labelledby="announcement-preview-title">
+          <h3 id="announcement-preview-title">Discord preview</h3>
+          <DiscordPreview
+            v-if="parsedAnnouncement.message"
+            :message="parsedAnnouncement.message"
+          />
+          <p v-else-if="parsedAnnouncement.error" class="error-message" role="alert">
+            {{ parsedAnnouncement.error }}
+          </p>
+          <p v-else class="empty-state" role="status">
+            {{
+              announcementRenderBusy ? "Rendering draft…" : "No message to preview yet."
+            }}
+          </p>
+        </aside>
+      </div>
       <p v-if="announcementError" class="error-message" role="alert">
         {{ announcementError }}
       </p>
@@ -138,16 +186,18 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
           @click="sendAnnouncementPreview"
         >
           {{
-            announcementAction === "preview" ? "Sending preview…" : "Send preview to me"
+            announcementAction === "preview"
+              ? "Sending preview…"
+              : "Send owner DM preview"
           }}
         </button>
         <button
-          class="inline-button announcement-primary"
+          class="inline-button primary-button"
           type="button"
           :disabled="!canBroadcast || Boolean(announcementConfirmation)"
           @click="prepareAnnouncementBroadcast"
         >
-          Send to all servers
+          <Send :size="15" /> Review server send
         </button>
       </div>
       <div
@@ -162,11 +212,12 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
         </h3>
         <p>
           Each eligible server receives one copy in the destination listed below.
-          {{ countLabel(announcementSkippedCount, "server") }} will be skipped.
+          {{ countLabel(announcementSkippedCount, "server") }} will be skipped. This does
+          not send member DMs or ping anyone.
         </p>
         <div class="announcement-actions">
           <button
-            class="inline-button announcement-primary"
+            class="inline-button primary-button"
             type="button"
             :disabled="isBusy"
             @click="confirmAnnouncementBroadcast"
@@ -319,15 +370,54 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
 .announcement-composer .panel-heading {
   margin: 0;
 }
+.announcement-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 0.9fr);
+  gap: 20px;
+  align-items: start;
+}
+.announcement-inputs {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.announcement-modes {
+  justify-self: start;
+  max-width: 100%;
+}
+.announcement-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.announcement-source {
+  display: grid;
+  gap: 6px;
+}
+.announcement-preview {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  position: sticky;
+  top: 72px;
+}
+.announcement-preview > h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
 .announcement-json {
   width: 100%;
   min-height: 340px;
   max-height: 70vh;
   resize: vertical;
-  border: 1px solid rgba(196, 181, 253, 0.24);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #07050d;
-  color: #e9e4f7;
+  background: var(--surface);
+  color: var(--ink);
   padding: 14px;
   font:
     0.84rem/1.6 Consolas,
@@ -336,7 +426,7 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
   tab-size: 2;
 }
 .announcement-json:focus {
-  outline: 2px solid #a78bfa;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .announcement-actions {
@@ -344,15 +434,12 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
   flex-wrap: wrap;
   gap: 10px;
 }
-.announcement-primary {
-  background: #8b5cf6;
-}
 .announcement-notice,
 .announcement-confirmation {
   margin: 0;
-  border: 1px solid rgba(196, 181, 253, 0.28);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: rgba(139, 92, 246, 0.12);
+  background: var(--accent-soft);
   padding: 14px;
   line-height: 1.5;
 }
@@ -361,18 +448,18 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
   font-size: 1rem;
 }
 .announcement-confirmation p {
-  color: #d8d2e8;
+  color: var(--ink);
 }
 .announcements .error-message {
   margin: 0;
 }
 .announcements a {
-  color: #c4b5fd;
+  color: var(--accent-strong);
   overflow-wrap: anywhere;
 }
 .announcement-destinations summary {
   cursor: pointer;
-  color: #d8d2e8;
+  color: var(--ink);
   font-weight: 650;
 }
 .announcement-target-list {
@@ -389,7 +476,7 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
   gap: 12px;
 }
 .announcement-batch {
-  border: 1px solid rgba(196, 181, 253, 0.14);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 14px;
 }
@@ -405,7 +492,15 @@ function statusClass(status: AnnouncementDelivery["status"]): string {
   gap: 7px;
 }
 .announcement-batch small {
-  color: #bdb6ce;
+  color: var(--soft);
+}
+@media (max-width: 880px) {
+  .announcement-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .announcement-preview {
+    position: static;
+  }
 }
 @media (max-width: 560px) {
   .announcement-row-heading,

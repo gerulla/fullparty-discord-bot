@@ -13,6 +13,8 @@ export type AdminApiOptions = {
   store?: AdminStore | undefined;
   createHealth(): Promise<HealthSnapshot>;
   refreshGuildRuntime(): Promise<void>;
+  guildOverview?: () => { total: number; linked: number; unavailable: number };
+  redactDiagnostics?: boolean;
   refreshMemberCache?: (() => Promise<MemberCacheRefreshResult>) | undefined;
   getUserDmQueues(): UserDmQueueSnapshot[];
   runtimeLogs?:

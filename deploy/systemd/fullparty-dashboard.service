@@ -1,0 +1,30 @@
+[Unit]
+Description=FullParty Bot Operations dashboard
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=fullparty-dashboard
+Group=fullparty-dashboard
+SupplementaryGroups=fullparty-state
+WorkingDirectory=/var/lib/fullparty/admin
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/fullparty/shared.env
+EnvironmentFile=/etc/fullparty/admin.env
+ExecStart=/usr/local/libexec/fullparty-start dashboard
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+UMask=0007
+# The optional sudo rule permits only the bot's fixed restart command.
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fullparty/shared /var/lib/fullparty/admin
+
+[Install]
+WantedBy=multi-user.target

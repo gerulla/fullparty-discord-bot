@@ -1,559 +1,132 @@
-# FullParty Discord Bot VPS Deployment
+# FullParty Bot Production Runbook
 
-This is the production setup checklist for running the FullParty Discord bot on a VPS behind `bot.fullparty.gg`.
+The split release runs the Discord bot and the dashboard as **independent systemd services**. The public origin and the FullParty webhook URL do not change. Run the one-time upgrader for the standard VPS setup. The `master` workflow leaves the legacy installation alone until the upgrade succeeds.
 
-These steps assume an Ubuntu/Debian VPS and that `bot.fullparty.gg` already points to the VPS IP through Cloudflare DNS.
+## One-time upgrade
 
-## 1. Install System Packages
-
-```bash
-sudo apt update
-sudo apt install -y git curl nginx ufw
-```
-
-Install Node.js 22:
+After the commit containing the upgrader passes **Verify** on `master`, update the existing checkout as its usual owner, then run:
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt install -y nodejs
-
-node -v
-npm -v
-```
-
-The bot expects Node `>=22.12.0`.
-
-## 2. Create App Directory
-
-`/opt` is used here because it is a common Linux location for self-contained service apps.
-
-```bash
-sudo mkdir -p /opt/fullparty-discord-bot
-sudo chown -R $USER:$USER /opt/fullparty-discord-bot
 cd /opt/fullparty-discord-bot
+git pull --ff-only origin master
+sudo bash scripts/upgrade.sh
 ```
 
-Clone the repo:
+The script uses the existing `.env` and HTTPS site for `bot.fullparty.gg`, asks for the dashboard root password, and builds before stopping the old bot. It backs up and checks SQLite, carries over existing settings and logs, installs the services and nginx routes, and only enables automatic deploys after both processes report ready. It keeps the original database and webhook URL in place for recovery; the new services use the migrated copy. No Discord command registration is performed.
+
+- Use `--deploy-user VPS_USER` when the account used by GitHub Actions differs from the checkout owner, or `--nginx-site /etc/nginx/sites-available/SITE` when more than one active nginx file matches. The standard upgrade expects the existing bot on port 3000, nginx on the VPS, a system Node supporting [SQLite backup](https://nodejs.org/api/sqlite.html#sqlitebackupsource-db-path-options), and no prior split installation. For a custom or partly migrated install, use the manual steps below.
+- Pause FullParty deliveries or choose a maintenance window before confirming the cutover. Verify the signed FullParty healthcheck and sign in at `https://bot.fullparty.gg/admin/` as `root` with the new password and Discord MFA. After that, push to `master` as usual.
+- Backups are stored under `/var/backups/fullparty/upgrade-*`. If the new bot never started, the upgrader attempts to restore the previous service and nginx configuration automatically. If it might have processed jobs, the script preserves the migrated data, restores configuration where possible, and does not restart the old bot against stale state. Check both databases and the service logs before retrying. Do not remove the backup until the cutover is confirmed.
+
+## Manual setup reference
+
+| Route                             | Owner                           | Origin listener                                      |
+| --------------------------------- | ------------------------------- | ---------------------------------------------------- |
+| `/events`, `/health`              | `fullparty-discord-bot.service` | `127.0.0.1:3000`                                     |
+| `/admin/`, `/admin/api/*`         | `fullparty-dashboard.service`   | `127.0.0.1:3001`                                     |
+| Bot bridge and internal readiness | Neither is public               | Bridge on `127.0.0.1:3002`; `/ready` on each service |
+
+Keep the existing HTTPS/Cloudflare setup, nginx and firewall. Never allow public incoming traffic to ports 3000–3002. The dashboard's **Restart bot** action does not restart nginx or the dashboard. Deploying a new build is different: deployment changes both services together and can briefly interrupt the dashboard. Existing sign-ins are stored in SQLite and survive process restarts.
+
+## 1. Prepare the host
+
+Use the existing Ubuntu/Debian VPS, its verified nginx HTTPS virtual host, a current Node 22 LTS (at least 22.12; see `package.json`), Git, curl, sqlite3, OpenSSL and util-linux (`flock`). The units use `/usr/bin/node`; confirm it is the intended Node binary. An installation under a user's home directory is not available to these services.
+
+Use a dedicated non-root SSH deploy account (called `deploy` below). The repository checkout stays at `/opt/fullparty-discord-bot`, with access to `origin/master`. Files in the separate runtime directory are built from the **verified commit**, not copied from the worktree. Only the deploy account should be able to modify those files; deploy access is trusted code execution under both service identities.
+
+As the host administrator, create service accounts and directories once. Confirm existing identities before running account-creation commands.
 
 ```bash
-git clone YOUR_REPO_URL .
+sudo groupadd --system fullparty-state
+sudo useradd --system --user-group --home-dir /var/lib/fullparty/bot --shell /usr/sbin/nologin fullparty-bot
+sudo useradd --system --user-group --home-dir /var/lib/fullparty/admin --shell /usr/sbin/nologin fullparty-dashboard
+sudo install -d -m 0755 /var/lib/fullparty
+sudo install -d -m 0700 -o fullparty-bot -g fullparty-bot /var/lib/fullparty/bot
+sudo install -d -m 0700 -o fullparty-dashboard -g fullparty-dashboard /var/lib/fullparty/admin
+sudo install -d -m 2770 -g fullparty-state /var/lib/fullparty/shared
+sudo install -d -m 2770 -o fullparty-bot -g fullparty-state /var/lib/fullparty/shared/runtime-logs
+sudo install -d -m 0700 /etc/fullparty
+sudo install -d -m 0755 -o deploy /opt/fullparty-bot-runtime /opt/fullparty-bot-runtime/releases
+sudo install -m 0660 -o deploy -g fullparty-dashboard /dev/null /opt/fullparty-bot-runtime/deployment.lock
 ```
 
-Install and build:
+Do not delete or replace the lock file during operations; the deployment script and dashboard reboot action lock the same file. The two services share the bot database and log archive through the `fullparty-state` group configured on their units. The bot account has no access to the dashboard's account database. The bot's failure JSONL and `history/` snapshots live in its private working directory.
+
+Create root-only (mode `0600`) files in `/etc/fullparty` from the [environment examples](deploy/env): `shared.env`, `bot.env` and `admin.env`. Use the existing Discord and FullParty integration credentials in **bot.env** only. Put `ADMIN_BOT_BRIDGE_SECRET` in **shared.env** and a separate `ADMIN_MFA_KEY` in **admin.env**; generate each on the VPS with `openssl rand -hex 32`. Put your owner Discord ID in `bot.env` as `ADMIN_ROOT_DISCORD_USER_ID`. Carry over existing queues, cache, pinned settings and pacing by using the existing database and copying any non-default environment settings. Do not copy `ADMIN_API_TOKEN` into the split configuration.
+
+## 2. Stage and back up
+
+Get the new revision from a successful GitHub Actions **Verify** job on `master`. As `deploy`, build it without touching the old services or moving the checkout:
 
 ```bash
-npm ci
-npm run build
+cd /opt/fullparty-discord-bot
+git fetch --prune origin
+read -r -p 'Verified 40-character commit SHA: ' REVISION
+git merge-base --is-ancestor "$REVISION" origin/master
+run_release() { bash -c "$(git show "$REVISION:scripts/deploy-production.sh")" bash "$@"; }
+run_release --prepare "$REVISION"
 ```
 
-The root install/build commands include the `admin/` npm workspace. Keep the
-whole repository on the VPS, including `admin/package.json`, `admin/dist/`, and
-`admin/ui/dist/` after building. Do not deploy only the root `dist/` directory.
-
-The dashboard still runs in the bot process at `https://bot.fullparty.gg/admin/`;
-the admin API stays at `/admin/api/*`. No second service, public port, or Vite
-process is needed in production. Existing nginx and systemd settings still apply.
-Log in with the configured `ADMIN_API_TOKEN`, or get the restart-generated token
-by sending `!token` to the bot as the configured owner.
-
-SQLite migrations are automatic on startup. Back up the existing database before
-upgrading; there is no manual SQL step and no need to reset bot data.
-
-## 3. Create Production Environment File
-
-Create `.env`:
-
-```bash
-nano .env
-```
-
-Use this shape:
-
-```env
-NODE_ENV=production
-
-DISCORD_TOKEN=your_rotated_bot_token
-DISCORD_CLIENT_ID=your_discord_client_id
-DISCORD_COMMAND_REGISTER_SCOPE=global
-
-FULLPARTY_API_BASE_URL=https://fullparty.gg/api
-FULLPARTY_API_TOKEN=your_fullparty_integration_api_token
-FULLPARTY_WEB_BASE_URL=https://fullparty.gg
-FULLPARTY_WEBHOOK_SIGNING_SECRET=your_webhook_signing_secret
-
-DATABASE_PATH=data/fullparty-discord-bot.sqlite
-
-HTTP_HOST=127.0.0.1
-HTTP_PORT=3000
-LOG_LEVEL=info
-
-PAYLOAD_COMMAND_ALLOWED_USER_ID=your_discord_user_id
-```
-
-Important notes:
-
-- The bot expects `DISCORD_TOKEN`, not `DISCORD_BOT_TOKEN`.
-- Rotate the Discord bot token before production if it was ever pasted somewhere unsafe.
-- `FULLPARTY_WEBHOOK_SIGNING_SECRET` must match the secret FullParty uses to sign outbound events.
-- `FULLPARTY_API_TOKEN` is used when the bot calls the FullParty API.
-- `PAYLOAD_COMMAND_ALLOWED_USER_ID` controls who can use `/payload`. Leave it empty to deny `/payload` to everyone.
-
-Create the SQLite data folder:
-
-```bash
-mkdir -p data
-```
-
-## 4. Test The Bot Manually
-
-```bash
-npm start
-```
-
-Expected boot logs include:
-
-```text
-[FullParty Bot] Boot file loaded.
-[FullParty Bot] Starting webhook server.
-[FullParty Bot] Starting Discord client login.
-```
-
-Stop it with:
-
-```bash
-Ctrl+C
-```
-
-Deploy global Discord commands:
-
-```bash
-npm run commands:deploy:global
-```
-
-Use global deploy for user-installed and DM commands.
-
-## 5. Create systemd Service
-
-Create the service file:
-
-```bash
-sudo nano /etc/systemd/system/fullparty-discord-bot.service
-```
-
-Paste:
-
-```ini
-[Unit]
-Description=FullParty Discord Bot
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/fullparty-discord-bot
-ExecStart=/usr/bin/npm start
-Restart=always
-RestartSec=5
-Environment=NODE_ENV=production
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable fullparty-discord-bot
-sudo systemctl start fullparty-discord-bot
-```
-
-Watch logs:
-
-```bash
-sudo journalctl -u fullparty-discord-bot -f
-```
-
-Show recent logs:
-
-```bash
-sudo journalctl -u fullparty-discord-bot -n 100 --no-pager
-```
-
-## 6. Configure Nginx Reverse Proxy
-
-Create the Nginx site:
-
-```bash
-sudo nano /etc/nginx/sites-available/fullparty-discord-bot
-```
-
-Paste:
-
-```nginx
-server {
-    listen 80;
-    server_name bot.fullparty.gg;
-
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        add_header Cache-Control "no-store";
-    }
-}
-```
-
-Enable it:
-
-```bash
-sudo ln -s /etc/nginx/sites-available/fullparty-discord-bot /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-## 7. Enable HTTPS
-
-If Certbot has trouble while Cloudflare proxy is enabled, temporarily set `bot.fullparty.gg` to DNS only in Cloudflare.
-
-Install Certbot:
-
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-```
-
-Request and install certificate:
-
-```bash
-sudo certbot --nginx -d bot.fullparty.gg
-```
-
-After HTTPS works, Cloudflare SSL mode should be:
-
-```text
-Full (strict)
-```
-
-You can turn the orange cloud proxy back on after HTTPS is working.
-
-## 8. Configure Firewall
-
-```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 'Nginx Full'
-sudo ufw enable
-```
-
-## 9. Configure FullParty Outbound Events URL
-
-In the FullParty integration/admin settings, set the outbound events URL to:
-
-```text
-https://bot.fullparty.gg/events
-```
-
-The signed healthcheck should hit:
-
-```text
-GET /events
-```
-
-The simple app health endpoint is:
-
-```text
-GET /health
-```
-
-Important logging note:
-
-- `GET /events` healthchecks are logged as FullParty events.
-- `POST /events` event deliveries are logged as FullParty events.
-- `GET /health` returns healthy but does not currently log an event line.
-
-Expected event log example:
-
-```text
-[FullParty Bot] Event received from ...: integration.healthcheck (GET /events).
-```
-
-## 10. Common Runtime Commands
-
-Start:
-
-```bash
-sudo systemctl start fullparty-discord-bot
-```
-
-Stop:
+Do not start a second Discord gateway with the production credential. For the first cutover, pause outbound FullParty delivery or schedule an integration maintenance window so events arriving during the switch can be retried or reconciled. Save copies of the old unit, nginx virtual host, app environment, existing build/checkout, logs and `history/` in a root-only backup. **Do not copy an open SQLite main file by itself** (WAL may contain committed data). Stop the old bot to take a final consistent copy, and use SQLite's backup command:
 
 ```bash
 sudo systemctl stop fullparty-discord-bot
+BACKUP="/var/backups/fullparty/$(date -u +%Y%m%dT%H%M%SZ)"
+OLD_DB=/opt/fullparty-discord-bot/data/fullparty-discord-bot.sqlite  # Confirm the existing DATABASE_PATH.
+sudo test -f "$OLD_DB" || { echo 'The expected legacy database does not exist.' >&2; exit 1; }
+sudo install -d -m 0700 "$BACKUP"
+sudo sqlite3 "$OLD_DB" ".backup '$BACKUP/bot.sqlite'"
+sudo sqlite3 "$BACKUP/bot.sqlite" 'PRAGMA quick_check;'
+sudo install -m 0660 -o fullparty-bot -g fullparty-state "$BACKUP/bot.sqlite" \
+  /var/lib/fullparty/shared/fullparty-discord-bot.sqlite
 ```
 
-Restart:
+Abort unless the source database is the expected existing file and the check says `ok`. Copy the existing console archives to `/var/lib/fullparty/shared/runtime-logs` with the bot owner and shared group; keep existing `history/` and failure logs under `/var/lib/fullparty/bot` with the bot owner. Do not import an old database over already active split state. On later maintenance backups, include `/var/lib/fullparty/admin/access.sqlite`; use `.backup` plus `quick_check` for each database, and stop both services when a same-point-in-time snapshot of all state is needed. Store configuration and backups off the host, access-controlled.
+
+## 3. Install and activate once
+
+Install the files from the staged revision; set `RELEASE` to `/opt/fullparty-bot-runtime/releases/$REVISION`. Copy the two [systemd units](deploy/systemd) to `/etc/systemd/system/` (root-owned mode `0644`) and `fullparty-start` to `/usr/local/libexec/fullparty-start` (root-owned mode `0755`). Run `sudo systemd-analyze verify /etc/systemd/system/fullparty-{discord-bot,dashboard}.service`. Use `sudo visudo -f /etc/sudoers.d/fullparty-operations` with the [exact command allowlist](deploy/sudoers/fullparty-operations), substituting the dedicated deploy user if needed. No wildcard service names and no general sudo for the dashboard. If enabling the UI reboot action, set `ADMIN_SYSTEMD_RESTART_ENABLED=true` before starting the dashboard. The dashboard unit intentionally permits privilege elevation only via the narrow sudo rule; do not copy the bot unit's `NoNewPrivileges=true` into it when enabling restart.
+
+Provision the root account once, as the dashboard service identity. Use the same ID as `bot.env`; the password is read through stdin and never pasted into a command argument or into Git. `OWNER_DISCORD_ID` is the account's Discord user ID, not an API token.
 
 ```bash
-sudo systemctl restart fullparty-discord-bot
+RELEASE="/opt/fullparty-bot-runtime/releases/$REVISION"
+read -r -p 'Owner Discord user ID (same as bot.env): ' OWNER_DISCORD_ID
+sudo -v
+read -rs -p 'Root dashboard password (14+ characters): ' ROOT_PASSWORD
+printf '\n'
+printf '%s\n' "$ROOT_PASSWORD" | sudo -u fullparty-dashboard env \
+  ADMIN_ROOT_DISCORD_USER_ID="$OWNER_DISCORD_ID" \
+  ADMIN_ACCESS_DATABASE_PATH=/var/lib/fullparty/admin/access.sqlite \
+  /usr/bin/node "$RELEASE/dist/application/dashboardRoot.js" provision
+unset ROOT_PASSWORD
 ```
 
-Status:
+After confirming the bot is stopped and the account was created, run `sudo systemctl daemon-reload` and `sudo install -m 0644 /dev/null /etc/fullparty/split-deploy`. As `deploy`, run `run_release --activate "$REVISION"` from the staged release procedure above. It must report both services ready on the same revision. Then enable both units on boot.
 
-```bash
-sudo systemctl status fullparty-discord-bot
-```
+Install the [nginx route snippet](deploy/nginx/fullparty-routes.conf) inside the existing **HTTPS** virtual host. Replace any conflicting `location` blocks for these paths. Keep unrelated certificate and ACME configuration. Run `sudo nginx -t` before reloading nginx. Exclude `/admin`, `/admin/*`, `/events` and `/health` from edge caching; never proxy the bridge. See the [nginx proxy documentation](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) for the URI forwarding behavior. If these units are adapted, use [systemd's execution settings](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) to preserve the writable directory allowlist.
 
-Follow logs:
+## 4. Cutover checks
 
-```bash
-sudo journalctl -u fullparty-discord-bot -f
-```
+- On the host, verify `curl --fail http://127.0.0.1:3000/ready` and `curl --fail http://127.0.0.1:3001/ready` return `ready: true` and the selected revision. `/ready` and `/rpc` must not be public.
+- Verify public signed health from FullParty without changing its `/events` URL; `/health` should still show the bot's real health status.
+- Open [Bot Operations](https://bot.fullparty.gg/admin/). Signed-out metrics must return `401`; the retired Discord bearer token must not grant access. Sign in as root with the separate password and Discord-delivered code. Check builds, one server's history, console retention, account enrollment and a fixture preview. Resume outbound events only after check results are understood.
+- Test the operator's recovery path before relying on it. During a scheduled root UI reboot, keep a separate authenticated staff window open. The dashboard service start time and staff session must not change; the bot should go through Starting Up to Online with a different process instance. Queued work should not be replayed as duplicate deliveries.
 
-## 11. Deploy Updates
+## 5. Routine auto-deploy and rollback
 
-From the VPS:
+GitHub still triggers on `master`. It verifies the commit, invokes that exact commit's deploy script, and never registers Discord commands. The separate manual command-registration workflow is unchanged. Set `VPS_SSH_KNOWN_HOSTS` to the origin SSH host key verified out of band before this cutover; keep the existing deploy secrets. The key-scan compatibility fallback in the workflow is not verification of the server identity.
 
-```bash
-cd /opt/fullparty-discord-bot
-git pull
-npm ci
-npm run build
-sudo systemctl restart fullparty-discord-bot
-```
+Deployments take a host lock, stage an isolated build, and atomically change the current revision. On a failed readiness check, they restore the last selected healthy split release if one exists, return a failure to CI, and do **not** rewind databases. Keep the current and previous release directories; do not prune either while a deployment or rollback is active. Failed build directories are named `.build.*` and are safe to remove once verified inactive. Review disk usage and prune unused release builds manually.
 
-If slash commands changed:
+For a manual split rollback to the retained healthy release, run `run_release --rollback` as the deploy user using the approved release script. Inspect both local readiness URLs and confirm the intended target with `cat /opt/fullparty-bot-runtime/current`. This rollback applies only to schema-compatible releases. For a future incompatible migration, schedule a manual deployment with a coordinated backup and restore plan.
 
-```bash
-npm run commands:deploy:global
-```
+For a **failed first cutover** with no earlier split release, stop both split services, restore the saved legacy unit/configuration and nginx routes, remove the opt-in marker, reload systemd/nginx, and start only the old bot. Keep the split database and logs for investigation. If the split bot accepted events or processed jobs after the backup, do not blindly rewind or replay; reconcile queued, sent and accepted work before choosing which state to reopen.
 
-## 12. Automatic Deploys From GitHub
+To restore a database after corruption, stop both services first. Preserve the current databases and any `-wal`/`-shm` files separately, verify `quick_check` on the backup, and restore the chosen copies with their original owners and modes. A data restore can rewind queue, deduplication, settings, template and account history; treat it as a separate incident recovery decision. For a bad message edit, roll back the template revision from the dashboard instead.
 
-This repo includes a GitHub Actions workflow at:
+## VPS-only root recovery
 
-```text
-.github/workflows/deploy.yml
-```
+If the bot is offline, a **new root login remains unavailable** because the Discord factor cannot be delivered. A previously signed-in staff session can still inspect the dashboard. Use VPS access to repair or restart the bot. To reset root's password or update the MFA recipient, repeat the root command in step 3 with `recover` instead of `provision`, using the currently selected built release. If the Discord ID changes, update `ADMIN_ROOT_DISCORD_USER_ID` in `bot.env` and restart the bot so it can issue codes only for the new ID. Recovery revokes existing root sessions and pending MFA challenges. There is no browser-only bypass and no need to change the database by hand.
 
-On every push to `master`, it will:
-
-1. Install dependencies.
-2. Run format check, lint, tests, and build.
-3. SSH into the VPS.
-4. Pull `origin/master`.
-5. Run `npm ci`.
-6. Run `npm run build`.
-7. Restart `fullparty-discord-bot`.
-
-The VPS deploy commands live in:
-
-```text
-scripts/deploy-production.sh
-```
-
-### VPS SSH User
-
-Use a normal deploy user if possible. The examples below use `deploy`.
-
-```bash
-sudo adduser deploy
-sudo chown -R deploy:deploy /opt/fullparty-discord-bot
-```
-
-If you already cloned the repo as another user, either use that user for `VPS_USER` or move ownership to the deploy user.
-
-### Allow Restarting The Service
-
-The deploy script needs to restart the systemd service.
-
-Find the `systemctl` path:
-
-```bash
-command -v systemctl
-```
-
-Usually this is:
-
-```text
-/usr/bin/systemctl
-```
-
-Create a sudoers file:
-
-```bash
-sudo visudo -f /etc/sudoers.d/fullparty-discord-bot-deploy
-```
-
-Paste this, replacing `deploy` if your SSH user is different and replacing `/usr/bin/systemctl` if your VPS returned another path:
-
-```text
-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart fullparty-discord-bot, /usr/bin/systemctl is-active --quiet fullparty-discord-bot
-```
-
-### Create SSH Key For GitHub Actions
-
-On your local machine, create a key just for deploys:
-
-```bash
-ssh-keygen -t ed25519 -C "github-actions-fullparty-discord-bot" -f fullparty-discord-bot-deploy
-```
-
-This creates:
-
-```text
-fullparty-discord-bot-deploy
-fullparty-discord-bot-deploy.pub
-```
-
-Add the public key to the VPS deploy user:
-
-```bash
-ssh deploy@YOUR_VPS_IP
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-nano ~/.ssh/authorized_keys
-```
-
-Paste the contents of `fullparty-discord-bot-deploy.pub`, then:
-
-```bash
-chmod 600 ~/.ssh/authorized_keys
-```
-
-Test from your local machine:
-
-```bash
-ssh -i fullparty-discord-bot-deploy deploy@YOUR_VPS_IP
-```
-
-Important: for `VPS_HOST`, use the VPS IP or a DNS-only hostname. Do not use a Cloudflare orange-cloud proxied hostname for SSH.
-
-### Add GitHub Actions Secrets
-
-In GitHub:
-
-```text
-Repo -> Settings -> Secrets and variables -> Actions -> New repository secret
-```
-
-Add:
-
-```text
-VPS_HOST=your_vps_ip_or_dns_only_hostname
-VPS_USER=deploy
-VPS_PORT=22
-VPS_SSH_KEY=contents_of_fullparty-discord-bot-deploy_private_key
-```
-
-`VPS_PORT` is optional if SSH is on port `22`.
-
-### Private Repo Note
-
-The deploy workflow runs `git fetch` on the VPS. If the GitHub repo is private, the VPS itself must also be able to pull it.
-
-Recommended setup:
-
-```bash
-ssh-keygen -t ed25519 -C "vps-fullparty-discord-bot-repo" -f ~/.ssh/fullparty_repo_deploy
-cat ~/.ssh/fullparty_repo_deploy.pub
-```
-
-Add that public key in GitHub:
-
-```text
-Repo -> Settings -> Deploy keys -> Add deploy key
-```
-
-Read-only access is enough.
-
-Then on the VPS:
-
-```bash
-cd /opt/fullparty-discord-bot
-git remote set-url origin git@github.com:gerulla/fullparty-discord-bot.git
-```
-
-Test:
-
-```bash
-git fetch origin
-```
-
-### Manual Deploy With The Same Script
-
-You can also run the exact deploy process manually on the VPS:
-
-```bash
-cd /opt/fullparty-discord-bot
-bash scripts/deploy-production.sh
-```
-
-### If Slash Commands Changed
-
-The normal auto deploy does not run:
-
-```bash
-npm run commands:deploy:global
-```
-
-This avoids accidentally touching Discord command registration on every code deploy.
-
-To deploy slash command changes from GitHub, use the manual workflow:
-
-```text
-GitHub repo -> Actions -> Deploy Discord Commands -> Run workflow
-```
-
-That workflow lives at:
-
-```text
-.github/workflows/deploy-commands.yml
-```
-
-It needs these repository secrets:
-
-```text
-DISCORD_CLIENT_ID
-DISCORD_TOKEN
-```
-
-You can still run the command registration manually on the VPS:
-
-```bash
-npm run commands:deploy:global
-```
-
-## 13. Troubleshooting
-
-If the bot does not start:
-
-```bash
-sudo journalctl -u fullparty-discord-bot -n 100 --no-pager
-```
-
-If Nginx config fails:
-
-```bash
-sudo nginx -t
-```
-
-If FullParty healthcheck passes but you do not see logs:
-
-- Confirm FullParty is calling `https://bot.fullparty.gg/events`, not `/health`.
-- Check service logs with `journalctl`, not the SSH terminal:
-
-```bash
-sudo journalctl -u fullparty-discord-bot -f
-```
-
-If Discord commands are stale:
-
-```bash
-npm run commands:deploy:global
-```
-
-Global Discord commands can take a little time to refresh.
+Use `journalctl -u fullparty-discord-bot -u fullparty-dashboard -n 100 --no-pager` for startup failures. Existing pre-split steps are retained as a [historical reference](docs/legacy-vps.md).

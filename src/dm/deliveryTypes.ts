@@ -129,9 +129,17 @@ export const dmDeliveryJobSchema = z.object({
   discordUserId: z.string().min(1),
   message: messageSchema,
   metadata: z.object({
+    traceId: z.uuid().optional(),
     eventType: z.string().optional(),
     notificationDeliveryId: z.number().int().positive().optional(),
     notificationType: z.string().optional(),
+    template: z
+      .object({
+        key: z.string().max(140),
+        revision: z.number().int().positive().optional(),
+        fallback: z.boolean(),
+      })
+      .optional(),
   }),
 });
 

@@ -1,8 +1,36 @@
 import { z } from "zod";
+import { guildProfileSchema } from "./guildWorkspace.js";
+export * from "./guildWorkspace.js";
+export * from "./activity.js";
+export * from "./operationalConfiguration.js";
+export {
+  messageTemplateSchema,
+  templateEditorSchema,
+  templateFixtureSchema,
+  templateKeySchema,
+  templatePreviewSchema,
+  templateTargetSchema,
+  templateTriggerSchema,
+} from "./messageTemplates.js";
+export {
+  adminAccountSchema,
+  adminDiscordIdSchema,
+  adminLoginResultSchema,
+  discordPairingChallengeSchema,
+  discordPairingCodeSchema,
+} from "./accounts.js";
+export {
+  templateTestRequestSchema,
+  templateTestTargetsSchema,
+  templateTestOutcomeSchema,
+} from "./templateTests.js";
+export { adminSystemSnapshotSchema, botRestartSchema } from "./system.js";
+export { consoleLevelSchema, consolePageSchema } from "./console.js";
 export {
   announcementOverviewResponseSchema,
   announcementBatchResponseSchema,
   announcementPreviewResponseSchema,
+  announcementRenderResponseSchema,
   announcementRequestSchema,
   announcementBroadcastRequestSchema,
 } from "./announcements.js";
@@ -225,6 +253,11 @@ export const adminGuildDashboardRecordSchema: z.ZodType<AdminGuildDashboardRecor
     }),
   });
 
+export const guildWorkspaceSchema = z.object({
+  profile: guildProfileSchema,
+  dashboard: adminGuildDashboardRecordSchema,
+});
+
 export const healthSnapshotSchema: z.ZodType<HealthSnapshot> = z.object({
   checks: z.record(
     z.string(),
@@ -266,6 +299,7 @@ export const adminDashboardMetricsSchema: z.ZodType<AdminDashboardMetrics> = z.o
     failures24h: z.number(),
     guildMessagesFailed24h: z.number(),
     guildMessagesSent24h: z.number(),
+    healthFailures24h: z.number(),
   }),
   trends: z.object({
     daily7d: z.array(adminMetricBucketSchema),

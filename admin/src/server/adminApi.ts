@@ -7,6 +7,7 @@ import type {
 } from "../shared/contracts.js";
 import type { AdminApiOptions } from "./ports.js";
 import { handleAnnouncementsRequest } from "./announcementsApi.js";
+import { sanitizeOperationalText } from "./operationalRedaction.js";
 export type { AdminApiOptions } from "./ports.js";
 
 export async function handleAdminApiRequest(
@@ -43,6 +44,30 @@ export async function handleAdminApiRequest(
     return true;
   }
 
+  return handleAuthorizedAdminApiRequest(request, response, url, options);
+}
+
+export async function handleAuthorizedAdminApiRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  options: Omit<AdminApiOptions, "adminApiToken">,
+): Promise<boolean> {
+  const store = options.store;
+  if (!store) {
+    sendJson(response, 503, {
+      error: "telemetry_unavailable",
+      message: "Dashboard telemetry is not available.",
+    });
+    return true;
+  }
+  if (request.method !== "GET" && request.method !== "POST") {
+    sendJson(response, 405, {
+      error: "method_not_allowed",
+      message: "Method not allowed.",
+    });
+    return true;
+  }
   if (await handleAnnouncementsRequest(request, response, url, options.announcements))
     return true;
 
@@ -81,7 +106,6 @@ export async function handleAdminApiRequest(
   }
 
   const limit = getLimit(url);
-  const store = options.store;
 
   if (url.pathname === "/admin/api/summary") {
     const [health, telemetry, guildAutomationQueue] = await Promise.all([
@@ -102,30 +126,46 @@ export async function handleAdminApiRequest(
   }
 
   if (url.pathname === "/admin/api/events") {
+    const records = await store.getEvents(limit);
     sendJson(response, 200, {
-      data: await store.getEvents(limit),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({ ...row, discordUserId: null }))
+        : records,
     });
     return true;
   }
 
   if (url.pathname === "/admin/api/dms") {
+    const records = await store.getDmDeliveries(limit);
     sendJson(response, 200, {
-      data: await store.getDmDeliveries(limit),
-      queues: options.getUserDmQueues(),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({
+            ...row,
+            discordUserId: "redacted",
+            errorMessage: safeText(row.errorMessage),
+          }))
+        : records,
+      queues: options.redactDiagnostics ? [] : options.getUserDmQueues(),
     });
     return true;
   }
 
   if (url.pathname === "/admin/api/commands") {
+    const records = await store.getCommandUsages(limit);
     sendJson(response, 200, {
-      data: await store.getCommandUsages(limit),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({ ...row, discordUserId: null }))
+        : records,
     });
     return true;
   }
 
   if (url.pathname === "/admin/api/guild-messages") {
+    const records = await store.getGuildMessages(limit);
     sendJson(response, 200, {
-      data: await store.getGuildMessages(limit),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({ ...row, errorMessage: safeText(row.errorMessage) }))
+        : records,
     });
     return true;
   }
@@ -138,15 +178,26 @@ export async function handleAdminApiRequest(
   }
 
   if (url.pathname === "/admin/api/automation") {
+    const records = await store.getAutomationRuns(limit);
     sendJson(response, 200, {
-      data: await store.getAutomationRuns(limit),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({ ...row, result: null }))
+        : records,
     });
     return true;
   }
 
   if (url.pathname === "/admin/api/failures") {
+    const records = await store.getFailures(limit);
     sendJson(response, 200, {
-      data: await store.getFailures(limit),
+      data: options.redactDiagnostics
+        ? records.map((row) => ({
+            ...row,
+            discordUserId: null,
+            details: null,
+            message: sanitizeOperationalText(row.message),
+          }))
+        : records,
     });
     return true;
   }
@@ -171,9 +222,9 @@ export async function handleAdminApiRequest(
       await Promise.all([
         options.createHealth(),
         store.getDashboardMetrics(),
-        store.getGuildDashboards(),
+        options.guildOverview ? Promise.resolve([]) : store.getGuildDashboards(),
         store.getQueueSummary(),
-        store.getFailures(50),
+        options.redactDiagnostics ? Promise.resolve([]) : store.getFailures(50),
       ]);
     const guilds = guildDashboards.map((guildDashboard) => guildDashboard.guild);
 
@@ -185,10 +236,12 @@ export async function handleAdminApiRequest(
         },
         guilds: {
           details: guildDashboards,
-          linked: guilds.filter((guild) => guild.linked).length,
           records: guilds,
-          total: guilds.length,
-          unavailable: guilds.filter((guild) => guild.unavailable).length,
+          ...(options.guildOverview?.() ?? {
+            linked: guilds.filter((guild) => guild.linked).length,
+            total: guilds.length,
+            unavailable: guilds.filter((guild) => guild.unavailable).length,
+          }),
         },
         health,
         metrics,
@@ -268,6 +321,9 @@ function getHealthIssueReason(
   check: Record<string, unknown>,
   status: string,
 ): string {
+  if (checkName === "bot_runtime") {
+    return getStringProperty(check, "reason") ?? "The Discord bot is not ready.";
+  }
   if (checkName === "discord") {
     const pingMs = getNumberProperty(check, "ping_ms");
 
@@ -353,8 +409,12 @@ function createUserDmQueueSummary(options: AdminApiOptions): UserDmQueueSummary 
     ).length,
     queuedMessages: queues.reduce((total, queue) => total + queue.queueLength, 0),
     queuedUsers: queues.filter((queue) => queue.queueLength > 0).length,
-    queues,
+    queues: options.redactDiagnostics ? [] : queues,
   };
+}
+
+function safeText(value: string | null): string | null {
+  return value === null ? null : sanitizeOperationalText(value);
 }
 
 function getLimit(url: URL): number {

@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { announcements } from "./migrations/announcements.js";
 import { automationQueue } from "./migrations/automationQueue.js";
+import { dashboardDiscordPairing } from "./migrations/dashboardDiscordPairing.js";
+import { dashboardGuildProfiles } from "./migrations/dashboardGuildProfiles.js";
 import { dmQueue } from "./migrations/dmQueue.js";
 import { dmRetries } from "./migrations/dmRetries.js";
 import { dmDeliveryNonce } from "./migrations/dmDeliveryNonce.js";
@@ -11,8 +13,16 @@ import { guildSchedule } from "./migrations/guildSchedule.js";
 import { guildScheduleFormat } from "./migrations/guildScheduleFormat.js";
 import { guildScheduleModes } from "./migrations/guildScheduleModes.js";
 import { memberCache } from "./migrations/memberCache.js";
+import {
+  automationTemplateRevisions,
+  messageTemplates,
+} from "./migrations/messageTemplates.js";
 import { notificationDeliveryDedup } from "./migrations/notificationDeliveryDedup.js";
+import { operationalTraces } from "./migrations/operationalTraces.js";
+import { operationalConfiguration } from "./migrations/operationalConfiguration.js";
 import { runRoles } from "./migrations/runRoles.js";
+import { scheduleTemplateRevisions } from "./migrations/scheduleTemplateRevisions.js";
+import { templateTestSends } from "./migrations/templateTestSends.js";
 
 const migrations = [
   guildSettings,
@@ -29,6 +39,14 @@ const migrations = [
   guildScheduleFormat,
   dmDeliveryNonce,
   announcements,
+  messageTemplates,
+  automationTemplateRevisions,
+  dashboardDiscordPairing,
+  templateTestSends,
+  dashboardGuildProfiles,
+  operationalTraces,
+  operationalConfiguration,
+  scheduleTemplateRevisions,
 ];
 
 export function migrateBotDatabase(database: DatabaseSync): void {

@@ -23,6 +23,8 @@ export type DmQueueStore = Pick<
 >;
 
 const cleanupIntervalMs = 5 * 60 * 1000;
+// A restart can activate a longer cooldown than the worker was previously using.
+const pacingHistoryMs = 60 * 60 * 1000;
 
 export class SqliteDmQueueStore {
   private readonly database: DatabaseSync;
@@ -36,8 +38,8 @@ export class SqliteDmQueueStore {
     const result = this.database
       .prepare(
         `
-        INSERT INTO user_dm_jobs (discord_user_id, payload_json, queued_at, notification_delivery_id)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO user_dm_jobs (discord_user_id, payload_json, queued_at, notification_delivery_id, trace_id, notification_type)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(discord_user_id, notification_delivery_id)
           WHERE notification_delivery_id IS NOT NULL
             AND (status IN ('queued', 'sent') OR outcome_uncertain = 1)
@@ -49,6 +51,8 @@ export class SqliteDmQueueStore {
         JSON.stringify(validated),
         Date.now(),
         validated.metadata.notificationDeliveryId ?? null,
+        validated.metadata.traceId ?? null,
+        validated.metadata.notificationType ?? validated.metadata.eventType ?? null,
       );
     return result.changes === 0 ? undefined : Number(result.lastInsertRowid);
   }
@@ -144,7 +148,7 @@ export class SqliteDmQueueStore {
       return;
     this.database
       .prepare("DELETE FROM user_dm_sent_times WHERE sent_at <= ?")
-      .run(now - windowMs);
+      .run(now - Math.max(windowMs, pacingHistoryMs));
     this.database
       .prepare("DELETE FROM user_dm_jobs WHERE status != 'queued' AND completed_at < ?")
       .run(now - 30 * 24 * 60 * 60 * 1000);

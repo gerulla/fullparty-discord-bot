@@ -123,7 +123,7 @@ export class AdminRecordQueries {
     return Promise.resolve(rows.map(rowToFailure));
   }
 
-  public getGuilds(): Promise<AdminGuildRecord[]> {
+  public getGuilds(id?: string): Promise<AdminGuildRecord[]> {
     const rows = this.database
       .prepare(
         `
@@ -152,7 +152,7 @@ export class AdminRecordQueries {
             cache.last_error,
             cache.last_full_refresh_at,
             cache.next_refresh_after,
-            cache.refresh_status
+            CASE WHEN cache.obsolete_at IS NOT NULL THEN 'obsolete' ELSE cache.refresh_status END AS refresh_status
           FROM guild_ids ids
           LEFT JOIN guild_runtime runtime
             ON runtime.discord_guild_id = ids.discord_guild_id
@@ -160,10 +160,11 @@ export class AdminRecordQueries {
             ON settings.guild_id = ids.discord_guild_id
           LEFT JOIN guild_member_cache_status cache
             ON cache.discord_guild_id = ids.discord_guild_id
+          ${id === undefined ? "" : "WHERE ids.discord_guild_id = ?"}
           ORDER BY COALESCE(runtime.name, ids.discord_guild_id) ASC
         `,
       )
-      .all() as GuildRow[];
+      .all(...(id === undefined ? [] : [id])) as GuildRow[];
 
     return Promise.resolve(rows.map(rowToGuild));
   }

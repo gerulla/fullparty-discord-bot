@@ -11,6 +11,7 @@ import {
 } from "discord.js";
 
 import { formatPersonalJoiningInstructions } from "../discord/joiningInstructions.js";
+import { fitComponentCopy } from "../discord/componentTextBudget.js";
 import { getDesignationDisplayName } from "./formatters/assignments.js";
 import { getAssignmentExtraFields } from "./formatters/roster.js";
 import { getRunCompletionDetails } from "./formatters/completion.js";
@@ -118,7 +119,7 @@ export function buildV2NotificationMessage(
       ? assignmentMessage(context)
       : runMessage(context);
 
-  limitText(components);
+  fitComponentCopy(components);
   return {
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [], repliedUser: false },
@@ -680,24 +681,16 @@ function appendLinks(
     components.push({ type: ComponentType.ActionRow, components: buttons });
 }
 
-function limitText(components: APIMessageTopLevelComponent[]): void {
-  const texts: APITextDisplayComponent[] = [];
-  function collect(
-    component: APIMessageTopLevelComponent | APIComponentInContainer,
-  ): void {
-    if (component.type === ComponentType.TextDisplay) texts.push(component);
-    if (
-      component.type === ComponentType.Container ||
-      component.type === ComponentType.Section
-    )
-      component.components.forEach(collect);
-  }
-  components.forEach(collect);
-  // Reserve space for send-time custom emoji expansion while preserving each section's heading.
-  let remaining = 3500;
-  texts.forEach((item, index) => {
-    const allowance = Math.max(1, remaining - (texts.length - index - 1) * 60);
-    item.content = truncateForDiscord(item.content, allowance);
-    remaining -= item.content.length;
-  });
-}
+export const notificationPresentationFacts = {
+  context: createContext,
+  applicationStyle: (type: string): ApplicationStyle | undefined =>
+    Object.hasOwn(applicationStyles, type) ? applicationStyles[type] : undefined,
+  characterName,
+  assignmentPosition,
+  rosterFieldIcon,
+  isPositionLabel,
+  applicationLink,
+  plain,
+  first,
+  safeUrl,
+};

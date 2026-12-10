@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import type { BotContext } from "../bot/context.js";
 import { recordAdminDmDelivery } from "../admin/telemetryRecorder.js";
 import { HttpError } from "../http/httpError.js";
+import { activityTrace, traceActivity } from "../lib/activityTrace.js";
+import { getTemplateDeliveryReference } from "../messageTemplates/deliveryReference.js";
 import type { UserDmRateLimiterResult } from "./userDmRateLimiter.js";
 import { omitUndefined } from "../lib/definedProperties.js";
 import { getDiscordApiErrorCode, getErrorMessage } from "../lib/errors.js";
@@ -44,7 +46,11 @@ export async function sendUserDm(
           nonce: randomBytes(12).toString("hex"),
           enforceNonce: true,
         },
-        metadata,
+        metadata: {
+          ...metadata,
+          traceId: activityTrace(),
+          template: getTemplateDeliveryReference(messageOptions),
+        },
       }),
     ) as unknown,
   );
@@ -62,6 +68,7 @@ export async function sendUserDm(
         discordUserId,
         eventType: metadata.eventType,
         notificationType: metadata.notificationType,
+        ...dmTraceMetadata(job.metadata),
         occurredAt: new Date().toISOString(),
         queuedAt: new Date().toISOString(),
         status: "queued",
@@ -78,6 +85,31 @@ export async function deliverStoredDm(
   options: DmDeliveryDependencies,
   job: DmDeliveryJob,
 ): Promise<DmDeliveryResult> {
+  return traceActivity(job.metadata.traceId, () => deliverTracedDm(options, job));
+}
+
+function dmTraceMetadata(metadata: DmDeliveryJob["metadata"]) {
+  return {
+    ...(metadata.traceId
+      ? {
+          traceId: metadata.traceId,
+          notificationDeliveryId: metadata.notificationDeliveryId,
+        }
+      : {}),
+    ...(metadata.template
+      ? {
+          templateKey: metadata.template.key,
+          templateRevision: metadata.template.revision,
+          templateFallback: metadata.template.fallback,
+        }
+      : {}),
+  };
+}
+
+async function deliverTracedDm(
+  options: DmDeliveryDependencies,
+  job: DmDeliveryJob,
+): Promise<DmDeliveryResult> {
   const { discordUserId, message: messageOptions, metadata } = job;
   try {
     const result = await sendUserDmNow(
@@ -91,6 +123,7 @@ export async function deliverStoredDm(
       eventType: metadata.eventType,
       messageId: result.messageId,
       notificationType: metadata.notificationType,
+      ...dmTraceMetadata(metadata),
       occurredAt: new Date().toISOString(),
       sentAt: new Date().toISOString(),
       status: "sent",
@@ -104,6 +137,7 @@ export async function deliverStoredDm(
       errorMessage: getErrorMessage(error),
       eventType: metadata.eventType,
       notificationType: metadata.notificationType,
+      ...dmTraceMetadata(metadata),
       occurredAt: new Date().toISOString(),
       status: "failed",
     });
