@@ -42,6 +42,16 @@ export const guildDirectorySchema = z.object({
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
 });
+export const guildInventoryRefreshSchema = z.object({
+  total: z.number().int().nonnegative(),
+  observedAt: z.iso.datetime(),
+});
+
+export const guildMemberRefreshQuerySchema = z
+  .object({
+    refresh: z.enum(["true"]).optional(),
+  })
+  .strict();
 
 export const guildMemberDirectoryQuerySchema = z.object({
   q: z.string().trim().max(80).default(""),
@@ -152,6 +162,7 @@ export const guildResourceResponseSchema = z.object({
 
 export type GuildProfile = z.infer<typeof guildProfileSchema>;
 export type GuildDirectoryQuery = z.infer<typeof guildDirectoryQuerySchema>;
+export type GuildInventoryRefresh = z.infer<typeof guildInventoryRefreshSchema>;
 export type GuildMemberDirectory = z.infer<typeof guildMemberDirectorySchema>;
 export type GuildMemberDirectoryQuery = z.infer<typeof guildMemberDirectoryQuerySchema>;
 export type GuildResourceSnapshot = z.infer<typeof guildResourceSnapshotSchema>;

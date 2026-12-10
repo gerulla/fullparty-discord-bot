@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight, RefreshCw, Search } from "@lucide/vue";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { GuildDirectoryQuery } from "../../../../src/shared/contracts.js";
 import { guildDirectoryQuerySchema } from "../../../../src/shared/schemas.js";
 import { useDashboardContext } from "../../composables/dashboardContext.js";
@@ -8,6 +8,7 @@ import {
   capitalize,
   formatDateTime,
   formatNullableNumber,
+  formatNumber,
 } from "../../lib/formatters.js";
 import DirectoryAvatar from "../DirectoryAvatar.vue";
 import PaginationControls from "../PaginationControls.vue";
@@ -19,6 +20,8 @@ const {
   setQuery,
   navigate,
   refreshVersion,
+  refreshDashboard,
+  system,
   refreshGuildMemberCache,
   isMemberCacheRefreshing,
   memberCacheRefreshMessage,
@@ -33,6 +36,37 @@ const searchInput = ref("");
 const view = ref<Awaited<ReturnType<typeof api.getGuildDirectory>>["data"] | null>(null);
 const loading = ref(true);
 const error = ref("");
+const inventoryError = ref("");
+const inventoryNotice = ref("");
+const inventoryBusy = ref(false);
+const localRefresh = ref(0);
+const life = new AbortController();
+const hasFilters = computed(
+  () =>
+    Boolean(search.value.q) ||
+    search.value.presence !== "current" ||
+    search.value.linked !== "all" ||
+    search.value.health !== "all",
+);
+
+async function reloadInventory(): Promise<void> {
+  if (inventoryBusy.value) return;
+  inventoryBusy.value = true;
+  inventoryError.value = "";
+  inventoryNotice.value = "";
+  try {
+    const { data } = await api.refreshGuildInventory(life.signal);
+    if (life.signal.aborted) return;
+    inventoryNotice.value = `${formatNumber(data.total)} ${data.total === 1 ? "server" : "servers"} confirmed by Discord · ${formatDateTime(data.observedAt)}`;
+    localRefresh.value += 1;
+    void refreshDashboard();
+  } catch (issue) {
+    if (!life.signal.aborted) inventoryError.value = describeError(issue);
+  } finally {
+    inventoryBusy.value = false;
+  }
+}
+onBeforeUnmount(() => life.abort());
 
 function update(patch: Partial<GuildDirectoryQuery>, replace = false): void {
   const values = { ...search.value, ...patch };
@@ -81,7 +115,7 @@ watch(searchInput, (value, _, onCleanup) => {
   onCleanup(() => clearTimeout(timer));
 });
 watch(
-  [search, refreshVersion],
+  [search, refreshVersion, localRefresh],
   ([query], _, onCleanup) => {
     const controller = new AbortController();
     onCleanup(() => controller.abort());
@@ -109,6 +143,21 @@ watch(
 
 <template>
   <section class="guild-workspace" aria-label="Server directory">
+    <div class="button-row">
+      <button
+        class="inline-button"
+        type="button"
+        :disabled="inventoryBusy"
+        @click="reloadInventory"
+      >
+        <RefreshCw :size="15" />
+        {{ inventoryBusy ? "Refreshing servers…" : "Refresh server list" }}
+      </button>
+      <span v-if="inventoryNotice" class="supporting-text" role="status">{{
+        inventoryNotice
+      }}</span>
+    </div>
+    <p v-if="inventoryError" class="error-message" role="alert">{{ inventoryError }}</p>
     <div class="directory-toolbar">
       <label class="directory-search">
         <span>Search servers</span>
@@ -166,7 +215,13 @@ watch(
         Loading servers...
       </p>
       <p v-else-if="view?.guilds.length === 0" class="directory-placeholder">
-        No servers match these filters.
+        {{
+          hasFilters
+            ? "No servers match these filters."
+            : system?.bot.state === "online"
+              ? "No current servers have been observed."
+              : "No current servers are stored. Refresh the list once the bot is online."
+        }}
       </p>
       <ul v-if="view?.guilds.length">
         <li v-for="guild in view.guilds" :key="guild.id">

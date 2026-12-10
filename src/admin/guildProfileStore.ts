@@ -18,6 +18,13 @@ type Capture = {
   roleCount: number | null;
 };
 
+export type GuildInventoryEntry = Capture & {
+  name: string;
+  botPermissions: string | null;
+  memberCount: number | null;
+  unavailable: boolean;
+};
+
 const pageSize = 25;
 const ordering = {
   name: "name COLLATE NOCASE ASC NULLS LAST, id",
@@ -75,9 +82,61 @@ export class GuildProfileStore {
   public constructor(private readonly db: DatabaseSync) {}
 
   public recordBatch(guilds: readonly Capture[], completeObservation = false): void {
+    this.transaction(() => {
+      this.writeProfiles(guilds, completeObservation);
+      if (completeObservation) this.markMissing(guilds, new Date().toISOString());
+    });
+  }
+
+  public recordInventory(
+    guilds: readonly GuildInventoryEntry[],
+    startedAt: string,
+  ): void {
+    this.transaction(() => {
+      const upsert = this.db.prepare(`
+        INSERT INTO guild_runtime (discord_guild_id, name, last_seen_at, unavailable, member_count, bot_permissions)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(discord_guild_id) DO UPDATE SET
+          name = excluded.name, last_seen_at = excluded.last_seen_at,
+          unavailable = excluded.unavailable,
+          member_count = COALESCE(excluded.member_count, guild_runtime.member_count),
+          bot_permissions = COALESCE(excluded.bot_permissions, guild_runtime.bot_permissions)
+      `);
+      const departure = this.db.prepare(
+        `SELECT departure_at FROM dashboard_guild_profiles WHERE discord_guild_id = ?`,
+      );
+      const observed = guilds.filter(({ id }) => {
+        const departedAt = departure.get(id)?.departure_at;
+        return typeof departedAt !== "string" || departedAt <= startedAt;
+      });
+      for (const guild of observed) {
+        upsert.run(
+          guild.id,
+          guild.name,
+          guild.observedAt,
+          Number(guild.unavailable),
+          guild.memberCount,
+          guild.botPermissions,
+        );
+      }
+      this.writeProfiles(observed, true);
+      this.markMissing(guilds, startedAt);
+    });
+  }
+
+  private transaction(action: () => void): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const upsert = this.db.prepare(`
+      action();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  private writeProfiles(guilds: readonly Capture[], clearDeparture: boolean): void {
+    const upsert = this.db.prepare(`
         INSERT INTO dashboard_guild_profiles (
           discord_guild_id, description, icon_url, channel_count, role_count, observed_at
         ) VALUES (?, ?, ?, ?, ?, ?)
@@ -87,34 +146,43 @@ export class GuildProfileStore {
           channel_count = COALESCE(excluded.channel_count, dashboard_guild_profiles.channel_count),
           role_count = COALESCE(excluded.role_count, dashboard_guild_profiles.role_count),
           observed_at = excluded.observed_at,
-          departure_at = NULL
+          departure_at = CASE WHEN ? THEN NULL ELSE dashboard_guild_profiles.departure_at END
+        WHERE dashboard_guild_profiles.departure_at IS NULL OR ?
       `);
-      for (const guild of guilds) {
-        upsert.run(
-          guild.id,
-          guild.description,
-          guild.iconUrl,
-          guild.channelCount,
-          guild.roleCount,
-          guild.observedAt,
-        );
-      }
-      if (completeObservation) {
-        this.db
-          .prepare(
-            `
-          UPDATE dashboard_guild_profiles SET departure_at = ?
-          WHERE departure_at IS NULL
-            AND discord_guild_id NOT IN (SELECT value FROM json_each(?))
-        `,
-          )
-          .run(new Date().toISOString(), JSON.stringify(guilds.map((guild) => guild.id)));
-      }
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
+    for (const guild of guilds) {
+      upsert.run(
+        guild.id,
+        guild.description,
+        guild.iconUrl,
+        guild.channelCount,
+        guild.roleCount,
+        guild.observedAt,
+        Number(clearDeparture),
+        Number(clearDeparture),
+      );
     }
+  }
+
+  private markMissing(guilds: readonly Pick<Capture, "id">[], startedAt: string): void {
+    this.db
+      .prepare(
+        `UPDATE dashboard_guild_profiles SET departure_at = ?
+      WHERE departure_at IS NULL AND observed_at <= ?
+        AND discord_guild_id NOT IN (SELECT value FROM json_each(?))`,
+      )
+      .run(
+        new Date().toISOString(),
+        startedAt,
+        JSON.stringify(guilds.map(({ id }) => id)),
+      );
+  }
+
+  public markReturned(id: string): void {
+    this.db
+      .prepare(
+        `UPDATE dashboard_guild_profiles SET departure_at = NULL, observed_at = ? WHERE discord_guild_id = ?`,
+      )
+      .run(new Date().toISOString(), id);
   }
 
   public markDeparted(id: string, now: string): void {
@@ -152,14 +220,27 @@ export class GuildProfileStore {
     };
   }
 
-  public recordResources(id: string, snapshot: GuildResourceSnapshot, now: string): void {
+  public recordResources(
+    id: string,
+    snapshot: GuildResourceSnapshot,
+    now: string,
+    refreshed = false,
+  ): void {
     this.db
       .prepare(
         `
-      UPDATE dashboard_guild_profiles SET resources_json = ?, resources_observed_at = ? WHERE discord_guild_id = ?
+      UPDATE dashboard_guild_profiles SET resources_json = ?, resources_observed_at = ?,
+        channel_count = COALESCE(?, channel_count), role_count = COALESCE(?, role_count)
+      WHERE discord_guild_id = ?
     `,
       )
-      .run(JSON.stringify(snapshot), now, id);
+      .run(
+        JSON.stringify(snapshot),
+        now,
+        refreshed ? snapshot.channels.length : null,
+        refreshed ? snapshot.roles.length : null,
+        id,
+      );
   }
 
   public counts(): { total: number; linked: number; unavailable: number } {

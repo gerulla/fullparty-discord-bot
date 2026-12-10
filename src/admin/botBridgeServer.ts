@@ -12,8 +12,11 @@ import { createHealthResponse } from "../health/healthService.js";
 import { probeFullParty } from "./operationalDiagnostics.js";
 import { botBridgeRequestSchema, type BotBridgeRequest } from "./botBridgeContracts.js";
 import { createAnnouncementsAdapter } from "./integration.js";
+import type { GuildInventoryService } from "./guildInventory.js";
 import {
+  fetchGuildForDashboard,
   inspectGuildResources,
+  refreshGuildResources,
   requestGuildAdoptionRefresh,
   requireDashboardGuild,
   updateDashboardGuildSettings,
@@ -31,6 +34,7 @@ type BridgeOptions = {
   workersReady(): boolean;
   testChannelIds?: readonly string[] | undefined;
   memberDirectory?: GuildMemberDirectoryService;
+  inventory?: GuildInventoryService;
 };
 
 export function createBotBridgeServer(options: BridgeOptions) {
@@ -121,6 +125,15 @@ async function handleOperation(
       );
     return scheduler.refreshLinkedGuildsFromDashboard();
   }
+  if (data.action === "guild-inventory-refresh") {
+    if (!options.inventory)
+      throw new AdminHttpError(
+        503,
+        "inventory_unavailable",
+        "The Discord server inventory is unavailable.",
+      );
+    return options.inventory.refresh();
+  }
   if (data.action === "template-test-targets")
     return getTemplateTestChannels(options.client, options.testChannelIds ?? []);
   if (data.action === "template-test-send")
@@ -144,16 +157,21 @@ async function handleOperation(
       );
     return data.action === "member-directory-read"
       ? directory.read(data.guildId, data.query)
-      : directory.request(data.guildId);
+      : directory.request(
+          data.guildId,
+          data.refresh,
+          await fetchGuildForDashboard(options.client, data.guildId),
+        );
   }
-  if (
-    data.action === "guild-resources" ||
-    data.action === "guild-update" ||
-    data.action === "guild-cache-refresh"
-  ) {
+  if (data.action === "guild-resources") {
+    const cached = options.client.guilds.cache.has(data.guildId);
+    const guild = await fetchGuildForDashboard(options.client, data.guildId);
+    return data.refresh || !cached
+      ? refreshGuildResources(guild, options.context)
+      : inspectGuildResources(guild, options.context);
+  }
+  if (data.action === "guild-update" || data.action === "guild-cache-refresh") {
     const guild = requireDashboardGuild(options.client, data.guildId);
-    if (data.action === "guild-resources")
-      return inspectGuildResources(guild, options.context);
     if (data.action === "guild-update")
       return updateDashboardGuildSettings(guild, options.context, data.change);
     return requestGuildAdoptionRefresh(guild, options.context, Date.now());

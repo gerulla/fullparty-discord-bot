@@ -13,17 +13,20 @@ import {
 } from "@fullparty/admin/schemas";
 import {
   ChannelType,
+  Client,
   Collection,
   PermissionsBitField,
-  type Client,
+  Routes,
   type Guild,
   type GuildMember,
 } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { BotBridgeClient } from "../src/admin/botBridgeClient.js";
+import { GuildInventoryService } from "../src/admin/guildInventory.js";
 import { GuildProfileStore } from "../src/admin/guildProfileStore.js";
 import {
   inspectGuildResources,
+  refreshGuildResources,
   updateDashboardGuildSettings,
 } from "../src/admin/guildResources.js";
 import { handleGuildWorkspaceRoutes } from "../src/admin/guildWorkspaceRoutes.js";
@@ -167,6 +170,32 @@ describe("server workspace", () => {
         },
       });
       expect(mock).not.toHaveBeenCalled();
+      const observedAt = new Date().toISOString();
+      mock.mockResolvedValueOnce(Response.json({ data: { total: 2, observedAt } }));
+      const inventory = url.replace(`/${alpha}`, "/inventory-refresh");
+      expect(
+        (await fetch(inventory, { method: "POST", headers: { origin } })).status,
+      ).toBe(401);
+      expect(
+        (
+          await fetch(inventory, {
+            method: "POST",
+            headers: { ...headers, origin: "https://unrelated.example" },
+          })
+        ).status,
+      ).toBe(403);
+      const refreshed = await fetch(inventory, { method: "POST", headers });
+      expect(refreshed.status).toBe(200);
+      expect(await refreshed.json()).toEqual({ data: { total: 2, observedAt } });
+      expect(mock.mock.calls[0]?.[1]?.body).toBe(
+        JSON.stringify({ action: "guild-inventory-refresh" }),
+      );
+      expect(audit.getAudit(5)).toContainEqual(
+        expect.objectContaining({
+          action: "guild.inventory_refresh",
+          outcome: "success",
+        }),
+      );
       expect(
         (
           await fetch(`${url}/members`, {
@@ -175,7 +204,7 @@ describe("server workspace", () => {
           })
         ).status,
       ).toBe(403);
-      expect(mock).not.toHaveBeenCalled();
+      expect(mock).toHaveBeenCalledOnce();
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => {
@@ -183,6 +212,114 @@ describe("server workspace", () => {
           else resolve();
         });
       });
+      db.close();
+    }
+  });
+
+  it("rebuilds missing servers from a complete, paginated REST inventory without loading members", async () => {
+    const { db, telemetry, profiles } = openWorkspace();
+    const client = new Client({ intents: [] });
+    vi.spyOn(client, "isReady").mockReturnValue(true);
+    const observed = vi.fn<(ids: ReadonlySet<string>) => void>();
+    const inventory = new GuildInventoryService(client, profiles, observed);
+    const get = vi.spyOn(client.rest, "get");
+    const rows = Array.from({ length: 201 }, (_, index) => {
+      const id = (340000000000000000n + BigInt(index)).toString();
+      return {
+        id,
+        name: `Fixture ${String(index)}`,
+        icon: null,
+        approximate_member_count: 63,
+        permissions: "8",
+      };
+    });
+    await telemetry.recordGuildRuntime({ discordGuildId: alpha, name: "Former member" });
+    profiles.recordBatch([
+      {
+        id: alpha,
+        channelCount: 6,
+        roleCount: 5,
+        description: "Historical",
+        iconUrl: null,
+        observedAt: new Date(Date.now() - 3_000).toISOString(),
+      },
+    ]);
+    get.mockResolvedValueOnce(rows.slice(0, 200)).mockResolvedValueOnce(rows.slice(200));
+    try {
+      const pending = inventory.refresh();
+      expect(inventory.refresh()).toBe(pending);
+      expect(await pending).toMatchObject({ total: 201 });
+      expect(await inventory.refresh()).toMatchObject({ total: 201 });
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(
+        get.mock.calls.map(([route, options]) => [route, options?.query?.toString()]),
+      ).toEqual([
+        [Routes.userGuilds(), "limit=200&with_counts=true"],
+        [Routes.userGuilds(), `limit=200&with_counts=true&after=${rows[199]?.id ?? ""}`],
+      ]);
+      expect(profiles.counts().total).toBe(201);
+      expect(profiles.get(rows[200]?.id ?? "")).toMatchObject({
+        presence: "active",
+        discordMemberCount: 63,
+      });
+      expect(profiles.get(alpha)?.presence).toBe("departed");
+      expect(observed.mock.calls[0]?.[0].has(alpha)).toBe(false);
+      profiles.recordBatch([
+        {
+          id: alpha,
+          channelCount: 6,
+          roleCount: 5,
+          description: null,
+          iconUrl: null,
+          observedAt: new Date().toISOString(),
+        },
+      ]);
+      expect(profiles.get(alpha)?.presence).toBe("departed");
+    } finally {
+      await inventory.stop();
+      await client.destroy();
+      db.close();
+    }
+  });
+
+  it("does not replace the saved inventory on a partial Discord response", async () => {
+    const { db, telemetry, profiles } = openWorkspace();
+    const client = new Client({ intents: [] });
+    vi.spyOn(client, "isReady").mockReturnValue(true);
+    const observed = vi.fn<(ids: ReadonlySet<string>) => void>();
+    const inventory = new GuildInventoryService(client, profiles, observed);
+    const rows = Array.from({ length: 200 }, (_, index) => ({
+      id: (340000000000000000n + BigInt(index)).toString(),
+      icon: null,
+      name: "Unconfirmed",
+    }));
+    vi.spyOn(client.rest, "get")
+      .mockResolvedValueOnce(rows)
+      .mockRejectedValueOnce(new Error("unavailable"));
+    await telemetry.recordGuildRuntime({ discordGuildId: alpha, name: "Saved" });
+    profiles.recordBatch([
+      {
+        id: alpha,
+        channelCount: 1,
+        roleCount: 1,
+        description: null,
+        iconUrl: null,
+        observedAt: new Date().toISOString(),
+      },
+    ]);
+    try {
+      await expect(inventory.refresh()).rejects.toMatchObject({
+        code: "discord_inventory_unavailable",
+      });
+      expect(profiles.get(alpha)?.presence).toBe("active");
+      expect(profiles.counts().total).toBe(1);
+      expect(observed).not.toHaveBeenCalled();
+      await expect(inventory.refresh()).rejects.toMatchObject({
+        code: "guild_inventory_cooldown",
+      });
+    } finally {
+      await inventory.stop();
+      await client.destroy();
       db.close();
     }
   });
@@ -250,6 +387,43 @@ describe("server workspace", () => {
     }
   });
 
+  it("refreshes a ready member list on demand after the cooldown", async () => {
+    const list = vi.fn<Guild["members"]["list"]>().mockResolvedValue(new Collection());
+    const guild = {
+      id: alpha,
+      available: false,
+      approximateMemberCount: 0,
+      members: { list },
+    } as unknown as Guild;
+    const client = {
+      isReady: () => true,
+      guilds: { cache: new Map() },
+    } as unknown as Pick<Client, "isReady" | "guilds">;
+    let now = Date.now();
+    const service = new GuildMemberDirectoryService(client, () => now);
+    try {
+      service.request(alpha, false, guild);
+      await vi.waitFor(() => {
+        expect(service.read(alpha, sampleQuery).state).toBe("ready");
+      });
+      expect(service.request(alpha, true).state).toBe("ready");
+      now += 60_001;
+      expect(service.request(alpha).state).toBe("ready");
+      expect(list).toHaveBeenCalledOnce();
+      expect(service.request(alpha, true).state).toBe("loading");
+      await vi.waitFor(() => {
+        expect(service.read(alpha, sampleQuery).state).toBe("ready");
+      });
+      expect(list).toHaveBeenCalledTimes(2);
+      service.forgetAbsent(new Set());
+      expect(() => service.read(alpha, sampleQuery)).toThrow(
+        "The bot is no longer in this server.",
+      );
+    } finally {
+      service.stop();
+    }
+  });
+
   it("preflights resources, applies validated updates and rejects stale previews", async () => {
     const store = new SqliteGuildSettingsStore(":memory:");
     const permissions = new PermissionsBitField(PermissionsBitField.All);
@@ -279,11 +453,18 @@ describe("server workspace", () => {
         },
       ],
     ]);
+    const me = { permissions } as GuildMember;
+    const fetchMe = vi.fn<Guild["members"]["fetchMe"]>().mockResolvedValue(me);
+    const fetchChannels = vi.fn().mockResolvedValue(new Collection());
     const guild = {
       id: alpha,
-      members: { me: { permissions } },
-      channels: { cache: channels },
-      roles: { cache: roles },
+      available: false,
+      members: {
+        me,
+        fetchMe,
+      },
+      channels: { cache: channels, fetch: fetchChannels },
+      roles: { cache: roles, fetch: vi.fn().mockResolvedValue(roles) },
     } as unknown as Guild;
     const context = { guildSettings: store };
     try {
@@ -302,6 +483,16 @@ describe("server workspace", () => {
       };
       const saved = await updateDashboardGuildSettings(guild, context, command);
       expect(saved.settings).toMatchObject(command.patch);
+      const fresh = await refreshGuildResources(guild, context);
+      expect(fresh.channels).toEqual([]);
+      expect(fresh.roles.map(({ id }) => id)).toEqual([roleId]);
+      expect(fetchMe).toHaveBeenCalledWith({ force: true });
+      expect(fetchChannels).toHaveBeenCalledWith(undefined, { cache: false });
+      expect(fresh.checks).toContainEqual({
+        name: "Member-facing posts",
+        status: "blocked",
+        detail: "The configured channel no longer exists or is inaccessible.",
+      });
       expect(saved.checks).toMatchObject(
         expect.arrayContaining([
           {

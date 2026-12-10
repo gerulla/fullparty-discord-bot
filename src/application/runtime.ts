@@ -3,6 +3,7 @@ import { AnnouncementService } from "../admin/announcements/service.js";
 import { SqliteAnnouncementStore } from "../admin/announcements/store.js";
 import { createBotBridgeServer } from "../admin/botBridgeServer.js";
 import { DiscordPairing } from "../admin/discordPairing.js";
+import { GuildInventoryService } from "../admin/guildInventory.js";
 import { GuildProfileStore } from "../admin/guildProfileStore.js";
 import { captureGuildRuntime } from "../admin/integration.js";
 import { GuildMemberDirectoryService } from "../admin/memberDirectory.js";
@@ -220,6 +221,10 @@ export async function startApplication(
     if (bridgeSecret) {
       const profiles = new GuildProfileStore(adminDatabase);
       const directory = new GuildMemberDirectoryService(client);
+      const inventory = new GuildInventoryService(client, profiles, (ids) => {
+        directory.forgetAbsent(ids);
+      });
+      resources.add("dashboard guild inventory", () => inventory.stop());
       const onGuildDeparture = (guild: { id: string }) => {
         directory.forget(guild.id);
         try {
@@ -239,6 +244,7 @@ export async function startApplication(
         secret: bridgeSecret,
         testChannelIds: config.ADMIN_TEMPLATE_TEST_CHANNEL_IDS,
         memberDirectory: directory,
+        inventory,
         rootDiscordId: config.ADMIN_ROOT_DISCORD_USER_ID,
         client,
         context,
@@ -267,13 +273,31 @@ export async function startApplication(
             capture = undefined;
           });
       };
-      client.on("clientReady", refresh);
-      client.on("guildCreate", refresh);
+      const onReady = () => {
+        refresh();
+        void inventory.refresh().catch(() => {
+          logger.warn(
+            "Unable to load the Discord server inventory. Saved server records were retained.",
+          );
+        });
+      };
+      const onGuildJoin = (guild: { id: string }) => {
+        try {
+          profiles.markReturned(guild.id);
+        } catch {
+          logger.warn("Unable to record a dashboard guild join.", {
+            discordGuildId: guild.id,
+          });
+        }
+        refresh();
+      };
+      client.on("clientReady", onReady);
+      client.on("guildCreate", onGuildJoin);
       const timer = setInterval(refresh, 60_000);
       timer.unref();
       resources.add("dashboard guild snapshots", async () => {
-        client.off("clientReady", refresh);
-        client.off("guildCreate", refresh);
+        client.off("clientReady", onReady);
+        client.off("guildCreate", onGuildJoin);
         clearInterval(timer);
         await capture;
       });

@@ -24,6 +24,7 @@ import {
   dmQueueOverviewSchema,
   guildCacheQueueSchema,
   guildDirectorySchema,
+  guildInventoryRefreshSchema,
   guildMemberDirectorySchema,
   guildResourceResponseSchema,
   guildWorkspaceSchema,
@@ -99,6 +100,15 @@ export class AdminApiClient {
     );
   }
 
+  public refreshGuildInventory(signal?: AbortSignal) {
+    return this.request(
+      "guild-workspace/inventory-refresh",
+      z.object({ data: guildInventoryRefreshSchema }),
+      "POST",
+      signal,
+    );
+  }
+
   public getGuildWorkspace(id: string, signal?: AbortSignal) {
     return this.request(
       `guild-workspace/${encodeURIComponent(id)}`,
@@ -108,11 +118,11 @@ export class AdminApiClient {
     );
   }
 
-  public getGuildResources(id: string, signal?: AbortSignal) {
+  public getGuildResources(id: string, signal?: AbortSignal, refresh = false) {
     return this.request(
       `guild-workspace/${encodeURIComponent(id)}/resources`,
       z.object({ data: guildResourceResponseSchema }),
-      "GET",
+      refresh ? "POST" : "GET",
       signal,
     );
   }
@@ -140,9 +150,9 @@ export class AdminApiClient {
     );
   }
 
-  public startGuildLookup(id: string, signal?: AbortSignal) {
+  public startGuildLookup(id: string, signal?: AbortSignal, refresh = false) {
     return this.request(
-      `guild-workspace/${encodeURIComponent(id)}/members`,
+      `guild-workspace/${encodeURIComponent(id)}/members${refresh ? "?refresh=true" : ""}`,
       z.object({ data: guildMemberDirectorySchema }),
       "POST",
       signal,

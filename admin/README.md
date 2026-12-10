@@ -85,6 +85,12 @@ npm run build --workspace @fullparty/admin
 
 ## Diagnostics
 
+On **Servers**, **Refresh server list** checks the bot's current Discord
+memberships. An incomplete Discord response does not replace the saved list.
+Open a server to refresh its channels, roles, and bot permissions or request a
+fresh searchable member list. The separate linked member-cache action queues
+refreshes for FullParty adoption statistics.
+
 The Configuration page's FullParty website check uses the public `/up` route on
 `FULLPARTY_WEB_BASE_URL`. It measures reachability without sending or verifying
 the FullParty integration token. API commands and inbound webhooks are unchanged.

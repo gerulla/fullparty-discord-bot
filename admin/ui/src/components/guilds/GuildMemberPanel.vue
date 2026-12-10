@@ -26,6 +26,7 @@ const population = ref<"all" | "people" | "bots">("all");
 const page = ref(1);
 const error = ref("");
 const loading = ref(false);
+const directoryNotice = ref("");
 const cacheBusy = ref(false);
 const cacheReport = ref("");
 const live = computed(
@@ -52,9 +53,15 @@ async function load(): Promise<void> {
   page.value = 1;
   loading.value = true;
   error.value = "";
+  directoryNotice.value = "";
   try {
-    const { data } = await api.startGuildLookup(props.profile.id, main.signal);
-    if (!main.signal.aborted) accept(data);
+    const { data } = await api.startGuildLookup(props.profile.id, main.signal, true);
+    if (!main.signal.aborted) {
+      accept(data);
+      if (data.retryAt && data.state !== "queued" && data.state !== "loading") {
+        directoryNotice.value = `You can refresh again after ${formatDateTime(data.retryAt)}.`;
+      }
+    }
   } catch (issue) {
     if (!main.signal.aborted) error.value = describeError(issue);
   } finally {
@@ -194,7 +201,7 @@ onBeforeUnmount(() => {
           @click="load"
         >
           <UsersRound :size="16" />
-          {{ directory?.capturedAt ? "Load directory again" : "Load member directory" }}
+          {{ directory?.capturedAt ? "Refresh member list" : "Load member directory" }}
         </button>
       </div>
       <p v-if="!live && !directory?.detail" class="workspace-empty">
@@ -202,6 +209,9 @@ onBeforeUnmount(() => {
       </p>
       <p v-else-if="!directory" class="workspace-empty">No member directory loaded.</p>
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>
+      <p v-if="directoryNotice" class="supporting-text" role="status">
+        {{ directoryNotice }}
+      </p>
       <p v-if="directory?.detail" class="detail-band" role="status">
         {{ directory.detail }}
       </p>

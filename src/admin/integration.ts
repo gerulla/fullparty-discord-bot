@@ -70,7 +70,8 @@ export async function captureGuildRuntime(
         observedAt,
       });
   }
-  if (profiles && client.isReady()) profiles.recordBatch(captured, true);
+  // Only an explicit departure or a complete Discord inventory proves membership was lost.
+  if (profiles && client.isReady()) profiles.recordBatch(captured);
 }
 
 export function createAnnouncementsAdapter(

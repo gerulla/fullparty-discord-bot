@@ -12,7 +12,9 @@ import {
   adminDiscordIdSchema,
   guildCacheQueueSchema,
   guildDirectoryQuerySchema,
+  guildInventoryRefreshSchema,
   guildMemberDirectoryQuerySchema,
+  guildMemberRefreshQuerySchema,
   guildMemberDirectorySchema,
   guildResourceSnapshotSchema,
   guildSettingsChangeSchema,
@@ -43,6 +45,31 @@ export async function handleGuildWorkspaceRoutes(
     );
     if (!query.success) throw invalidFilters();
     writeAdminJson(response, 200, { data: profiles.list(query.data) });
+    return true;
+  }
+  const actor = principal.account.id;
+  const assertCurrent = () => {
+    if (!audit.isCurrentPrincipal(principal, Date.now()))
+      throw new AdminHttpError(
+        401,
+        "session_expired",
+        "Sign in again before making changes.",
+      );
+  };
+  if (url.pathname === `${prefix}/inventory-refresh` && request.method === "POST") {
+    assertCurrent();
+    try {
+      const data = await bridge.call(
+        { action: "guild-inventory-refresh" },
+        guildInventoryRefreshSchema,
+        12_000,
+      );
+      audit.audit(actor, "guild.inventory_refresh", "servers", "success", Date.now());
+      writeAdminJson(response, 200, { data });
+    } catch (error) {
+      audit.audit(actor, "guild.inventory_refresh", "servers", "failed", Date.now());
+      throw error;
+    }
     return true;
   }
   if (!url.pathname.startsWith(`${prefix}/`)) return false;
@@ -83,19 +110,36 @@ export async function handleGuildWorkspaceRoutes(
     writeAdminJson(response, 200, { data: { profile, dashboard } });
     return true;
   }
-  if (request.method === "GET" && action === "resources") {
+  if ((request.method === "GET" || request.method === "POST") && action === "resources") {
+    const refresh = request.method === "POST";
+    if (refresh) assertCurrent();
     try {
+      if (profile.presence === "departed")
+        throw new AdminHttpError(
+          409,
+          "guild_departed",
+          "The bot is no longer in this server.",
+        );
       const snapshot = await bridge.call(
-        { action: "guild-resources", guildId },
+        { action: "guild-resources", guildId, ...(refresh ? { refresh } : {}) },
         guildResourceSnapshotSchema,
       );
       const observedAt = new Date().toISOString();
-      profiles.recordResources(guildId, snapshot, observedAt);
+      profiles.recordResources(
+        guildId,
+        snapshot,
+        observedAt,
+        refresh || profile.channelCount === null,
+      );
+      if (refresh)
+        audit.audit(actor, "guild.resources_refresh", guildId, "success", Date.now());
       writeAdminJson(response, 200, {
         data: { snapshot, observedAt, live: true, reason: null },
       });
     } catch (error) {
       if (!(error instanceof AdminHttpError)) throw error;
+      if (refresh)
+        audit.audit(actor, "guild.resources_refresh", guildId, "failed", Date.now());
       const previous = profiles.readResources(guildId);
       writeAdminJson(response, 200, {
         data: {
@@ -144,17 +188,19 @@ export async function handleGuildWorkspaceRoutes(
       "The bot is no longer in this server.",
     );
 
-  const actor = principal.account.id;
-  if (!audit.isCurrentPrincipal(principal, Date.now()))
-    throw new AdminHttpError(
-      401,
-      "session_expired",
-      "Sign in again before making changes.",
-    );
+  assertCurrent();
   if (action === "members") {
+    const query = guildMemberRefreshQuerySchema.safeParse(
+      Object.fromEntries(url.searchParams),
+    );
+    if (!query.success) throw invalidFilters();
     try {
       const data = await bridge.call(
-        { action: "member-directory-load", guildId },
+        {
+          action: "member-directory-load",
+          guildId,
+          ...(query.data.refresh ? { refresh: true } : {}),
+        },
         guildMemberDirectorySchema,
       );
       audit.audit(actor, "guild.members_lookup", guildId, "success", Date.now());

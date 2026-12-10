@@ -10,7 +10,7 @@ type Member = GuildMemberDirectory["rows"][number];
 type Job = {
   guild: Guild;
   state: GuildMemberDirectory["state"];
-  expected: number;
+  expected: number | null;
   indexed: number;
   expiresAt: number;
   retryAt: number;
@@ -59,15 +59,19 @@ export class GuildMemberDirectoryService {
     this.expiration.unref();
   }
 
-  public request(id: string): GuildMemberDirectory {
+  public request(
+    id: string,
+    refresh = false,
+    verifiedGuild?: Guild,
+  ): GuildMemberDirectory {
     this.sweep();
-    const guild = this.guild(id);
     const existing = this.jobs.get(id);
+    const guild = this.guild(id, verifiedGuild ?? existing?.guild);
     if (
       existing &&
       (existing.state === "queued" ||
         existing.state === "loading" ||
-        (existing.state === "ready" && existing.expiresAt > this.now()) ||
+        (!refresh && existing.state === "ready" && existing.expiresAt > this.now()) ||
         existing.retryAt > this.now())
     )
       return this.read(id, emptyQuery);
@@ -89,7 +93,7 @@ export class GuildMemberDirectoryService {
     }
     this.jobs.set(id, {
       guild,
-      expected: guild.memberCount,
+      expected: expectedMembers(guild),
       indexed: 0,
       expiresAt: this.now() + ttl,
       retryAt: this.now() + debounce,
@@ -102,9 +106,9 @@ export class GuildMemberDirectoryService {
   }
 
   public read(id: string, query: GuildMemberDirectoryQuery): GuildMemberDirectory {
-    const guild = this.guild(id);
     this.sweep();
     const job = this.jobs.get(id);
+    const guild = this.guild(id, job?.guild);
     const needle = query.q.toLocaleLowerCase("en");
     const matches =
       job?.rows.filter(
@@ -120,7 +124,7 @@ export class GuildMemberDirectoryService {
       retryAt:
         job && job.retryAt > this.now() ? new Date(job.retryAt).toISOString() : null,
       indexed: job?.indexed ?? 0,
-      expected: job?.expected ?? guild.memberCount,
+      expected: job?.expected ?? expectedMembers(guild),
       matched: matches.length,
       page,
       pageSize,
@@ -140,6 +144,12 @@ export class GuildMemberDirectoryService {
     this.jobs.delete(id);
   }
 
+  public forgetAbsent(ids: ReadonlySet<string>): void {
+    for (const id of this.jobs.keys()) {
+      if (!ids.has(id)) this.forget(id);
+    }
+  }
+
   public stop(): void {
     this.stopped = true;
     if (this.expiration) clearInterval(this.expiration);
@@ -147,10 +157,11 @@ export class GuildMemberDirectoryService {
     this.jobs.clear();
   }
 
-  private guild(id: string): Guild {
+  private guild(id: string, verifiedGuild?: Guild): Guild {
     if (!this.client.isReady() || this.stopped)
       throw new AdminHttpError(503, "bot_not_ready", "The Discord bot is not ready.");
     const guild = this.client.guilds.cache.get(id);
+    if (!guild && verifiedGuild?.id === id) return verifiedGuild;
     if (!guild)
       throw new AdminHttpError(
         404,
@@ -202,7 +213,7 @@ export class GuildMemberDirectoryService {
             "The lookup reached its time limit. Search covers only the members loaded.";
           break;
         }
-        const guild = this.guild(id);
+        const guild = this.guild(id, job.guild);
         const batch = await guild.members.list({
           limit: batchSize,
           cache: false,
@@ -212,7 +223,7 @@ export class GuildMemberDirectoryService {
         for (const member of batch.values()) rows.set(member.id, projectMember(member));
         job.indexed = rows.size;
         if (batch.size < batchSize) {
-          if (job.expected > rows.size)
+          if (job.expected !== null && job.expected > rows.size)
             detail =
               "Discord returned fewer members than the server count. Search may be incomplete.";
           break;
@@ -258,6 +269,10 @@ export class GuildMemberDirectoryService {
     job.expiresAt = this.now() + ttl;
     job.retryAt = this.now() + debounce;
   }
+}
+
+function expectedMembers(guild: Guild): number | null {
+  return guild.available ? guild.memberCount : guild.approximateMemberCount;
 }
 
 function projectMember(member: GuildMember): Job["rows"][number] {

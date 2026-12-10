@@ -3,12 +3,21 @@ import type {
   GuildResourceSnapshot,
   GuildSettingsChange,
 } from "@fullparty/admin/contracts";
-import { ChannelType, PermissionFlagsBits, type Client, type Guild } from "discord.js";
+import {
+  ChannelType,
+  PermissionFlagsBits,
+  type Client,
+  type Guild,
+  type GuildBasedChannel,
+  type GuildMember,
+  type Role,
+} from "discord.js";
 import type { BotContext } from "../bot/context.js";
 import { getScheduleMode } from "../guildSchedule/settings.js";
 import { guildSettingsRevision, GuildSettingsConflict } from "../guildSettings/store.js";
 import type { GuildSettings, GuildSettingsPatch } from "../guildSettings/types.js";
 import type { GuildMemberCacheSchedulerEnqueueResult } from "../guildMembership/memberCacheScheduler.js";
+import { getDiscordApiErrorCode } from "../lib/errors.js";
 
 export function requireDashboardGuild(client: Pick<Client, "guilds">, id: string): Guild {
   const guild = client.guilds.cache.get(id);
@@ -33,6 +42,61 @@ export async function inspectGuildResources(
 ): Promise<GuildResourceSnapshot> {
   const settings = await context.guildSettings.get(guild.id);
   return projectGuildResources(guild, settings);
+}
+
+export async function fetchGuildForDashboard(
+  client: Pick<Client, "guilds">,
+  id: string,
+): Promise<Guild> {
+  if (client.guilds.cache.has(id)) return requireDashboardGuild(client, id);
+  try {
+    // REST guilds don't include a gateway channel cache. Keep this one out of the gateway cache.
+    return await client.guilds.fetch({ guild: id, force: true, cache: false });
+  } catch (error) {
+    throw guildInspectionError(error);
+  }
+}
+
+export async function refreshGuildResources(
+  guild: Guild,
+  context: Pick<BotContext, "guildSettings">,
+): Promise<GuildResourceSnapshot> {
+  const settings = await context.guildSettings.get(guild.id);
+  try {
+    const [channels, roles, me] = await Promise.all([
+      guild.channels.fetch(undefined, { cache: guild.available }),
+      guild.roles.fetch(),
+      guild.members.fetchMe({ force: true }),
+    ]);
+    return projectGuildResources(guild, settings, {
+      channels: [...channels.values()].filter((channel) => channel !== null),
+      roles: [...roles.values()],
+      me,
+    });
+  } catch (error) {
+    throw guildInspectionError(error);
+  }
+}
+
+function guildInspectionError(error: unknown): AdminHttpError {
+  const code = getDiscordApiErrorCode(error);
+  if (code === "10004" || code === "50001")
+    return new AdminHttpError(
+      404,
+      "guild_not_present",
+      "Discord no longer gives the bot access to this server.",
+    );
+  if (code === "50013")
+    return new AdminHttpError(
+      403,
+      "guild_inspection_denied",
+      "Discord denied access to the server's roles, channels, or bot membership.",
+    );
+  return new AdminHttpError(
+    424,
+    "guild_inspection_failed",
+    "Discord could not reload this server's details. Try again shortly.",
+  );
 }
 
 export async function updateDashboardGuildSettings(
@@ -205,8 +269,9 @@ function settingsConflict(): AdminHttpError {
 function projectGuildResources(
   guild: Guild,
   config: GuildSettings,
+  fresh?: { channels: GuildBasedChannel[]; roles: Role[]; me: GuildMember },
 ): GuildResourceSnapshot {
-  const me = guild.members.me;
+  const me = fresh?.me ?? guild.members.me;
   const settings = {
     botLogChannelId: config.botLogChannelId ?? null,
     runAnnouncementChannelId: config.runAnnouncementChannelId ?? null,
@@ -217,7 +282,7 @@ function projectGuildResources(
     scheduleFormat: config.scheduleFormat ?? "plain",
     scheduleRefreshIntervalDays: config.scheduleRefreshIntervalDays ?? 1,
   };
-  const channels = [...guild.channels.cache.values()]
+  const channels = (fresh?.channels ?? [...guild.channels.cache.values()])
     .map((channel) => {
       const permissions = me ? channel.permissionsFor(me) : null;
       return {
@@ -241,7 +306,7 @@ function projectGuildResources(
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const roles = [...guild.roles.cache.values()]
+  const roles = (fresh?.roles ?? [...guild.roles.cache.values()])
     .sort((a, b) => b.position - a.position || a.name.localeCompare(b.name))
     .map((role) => ({
       id: role.id,
@@ -253,7 +318,7 @@ function projectGuildResources(
           : `#${role.colors.secondaryColor.toString(16).padStart(6, "0")}`,
       everyone: role.id === guild.id,
       managed: role.managed,
-      assignable: role.id !== guild.id && !role.managed && role.editable,
+      assignable: Boolean(me && role.id !== guild.id && !role.managed && role.editable),
     }));
   const checks: GuildResourceSnapshot["checks"] = [];
   function channelCheck(name: string, id: string | null) {

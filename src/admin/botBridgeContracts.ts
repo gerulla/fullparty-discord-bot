@@ -21,14 +21,23 @@ export const botBridgeRequestSchema = z.discriminatedUnion("action", [
     code: z.string().regex(/^\d{8}$/u),
   }),
   z.object({ action: z.literal("cache-refresh") }),
+  z.object({ action: z.literal("guild-inventory-refresh") }),
   z.object({ action: z.literal("guild-cache-refresh"), guildId: adminDiscordIdSchema }),
-  z.object({ action: z.literal("guild-resources"), guildId: adminDiscordIdSchema }),
+  z.object({
+    action: z.literal("guild-resources"),
+    guildId: adminDiscordIdSchema,
+    refresh: z.boolean().optional(),
+  }),
   z.object({
     action: z.literal("guild-update"),
     guildId: adminDiscordIdSchema,
     change: guildSettingsChangeSchema,
   }),
-  z.object({ action: z.literal("member-directory-load"), guildId: adminDiscordIdSchema }),
+  z.object({
+    action: z.literal("member-directory-load"),
+    guildId: adminDiscordIdSchema,
+    refresh: z.boolean().optional(),
+  }),
   z.object({
     action: z.literal("member-directory-read"),
     guildId: adminDiscordIdSchema,

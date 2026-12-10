@@ -85,17 +85,25 @@ const changed = computed(() => {
   return settings.filter((row) => current[row.key] !== next[row.key]);
 });
 
-async function load(): Promise<void> {
+async function load(refresh = false): Promise<void> {
   refreshAbort?.abort();
   const controller = new AbortController();
   refreshAbort = controller;
   loading.value = true;
   error.value = "";
   try {
-    const { data } = await api.getGuildResources(props.guildId, controller.signal);
+    const { data } = await api.getGuildResources(
+      props.guildId,
+      controller.signal,
+      refresh,
+    );
     if (!controller.signal.aborted) {
       response.value = data;
       draft.value = null;
+      if (refresh && data.live) {
+        notice.value = `Discord data refreshed ${formatDateTime(data.observedAt)}.`;
+        emit("changed");
+      }
     }
   } catch (issue) {
     if (!controller.signal.aborted) error.value = describeError(issue);
@@ -177,9 +185,9 @@ onBeforeUnmount(() => {
             type="button"
             class="inline-button"
             :disabled="loading || saving"
-            @click="load"
+            @click="load(true)"
           >
-            <RefreshCw :size="15" /> Reload
+            <RefreshCw :size="15" /> Refresh from Discord
           </button>
           <button
             v-if="!draft"
@@ -376,6 +384,14 @@ onBeforeUnmount(() => {
         </div>
       </dl>
     </section>
+    <div v-if="mode === 'permissions'" class="button-row">
+      <button type="button" class="inline-button" :disabled="loading" @click="load(true)">
+        <RefreshCw :size="15" /> Refresh permissions
+      </button>
+      <span v-if="response?.observedAt && response.live" class="supporting-text"
+        >Checked {{ formatDateTime(response.observedAt) }}</span
+      >
+    </div>
     <template v-if="mode === 'permissions' && snapshot">
       <section class="workspace-band">
         <div class="panel-heading">
