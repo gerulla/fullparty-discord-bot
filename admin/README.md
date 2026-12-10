@@ -83,6 +83,12 @@ npm run test --workspace @fullparty/admin
 npm run build --workspace @fullparty/admin
 ```
 
+## Diagnostics
+
+The Configuration page's FullParty website check uses the public `/up` route on
+`FULLPARTY_WEB_BASE_URL`. It measures reachability without sending or verifying
+the FullParty integration token. API commands and inbound webhooks are unchanged.
+
 ## Deployment
 
 The root build emits bot and dashboard entry points into `dist/`, shared API code

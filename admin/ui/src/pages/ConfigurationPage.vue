@@ -76,7 +76,7 @@ const labels: Record<OperationalField, string> = {
 };
 const checkNames = {
   discord: "Discord gateway",
-  fullparty: "FullParty API",
+  fullparty: "FullParty website",
   guild_cache: "Guild member cache",
   automation_queue: "Automation queue",
 } as const;

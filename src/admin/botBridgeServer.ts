@@ -95,7 +95,7 @@ async function handleOperation(
   options: BridgeOptions,
 ): Promise<unknown> {
   if (data.action === "configuration-fullparty-check")
-    return probeFullParty(options.context.fullparty);
+    return probeFullParty(options.context.fullpartyWebBaseUrl);
   if (data.action === "root-code") {
     if (!options.rootDiscordId || options.rootDiscordId !== data.discordId) {
       throw new AdminHttpError(

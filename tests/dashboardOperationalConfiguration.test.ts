@@ -19,11 +19,6 @@ import {
 } from "../src/admin/operationalDiagnostics.js";
 import { OperationalRuntimeControl } from "../src/admin/operationalRuntime.js";
 import { migrateBotDatabase } from "../src/database/migrations.js";
-import {
-  FullpartyApiClient,
-  FullpartyApiError,
-  FullpartyTransportError,
-} from "../src/fullparty/client.js";
 import type { Logger } from "../src/lib/logger.js";
 
 const start = Date.parse("2026-10-10T12:00:00Z");
@@ -153,38 +148,54 @@ describe("dashboard operational configuration", () => {
     }
   });
 
-  it("only calls the configured read-only health endpoint and summarizes failures safely", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({ status: "degraded", private: "never return me" }),
-      );
-    const fullparty = new FullpartyApiClient({
-      baseUrl: "https://fixture.invalid/api/",
-      apiToken: "fixture-bearer",
+  it("checks Laravel's public health route without credentials or JSON parsing", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("<h1>Application up</h1>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      }),
+    );
+    const check = await probeFullParty(
+      "https://user:secret@fixture.invalid/en?private=1",
       fetcher,
-    });
-    expect(await probeFullParty(fullparty)).toMatchObject({
+    );
+    expect(check).toMatchObject({
       key: "fullparty",
-      status: "warning",
+      status: "ok",
     });
+    expect(check.detail).toContain("does not verify API credentials");
     expect(fetcher).toHaveBeenCalledOnce();
     const input = fetcher.mock.calls[0]?.[0];
-    expect(input instanceof URL ? input.href : input).toBe(
-      "https://fixture.invalid/api/health",
-    );
+    expect(input instanceof URL ? input.href : input).toBe("https://fixture.invalid/up");
     const request = fetcher.mock.calls[0]?.[1];
-    expect(request?.method ?? "GET").toBe("GET");
-    expect(request?.redirect).toBe("error");
+    expect(request?.method).toBe("GET");
+    expect(request?.redirect).toBe("manual");
+    expect(new Headers(request?.headers).has("authorization")).toBe(false);
     expect(request?.signal).toBeInstanceOf(AbortSignal);
-    for (const failure of [
-      new FullpartyApiError("private message", 403, { secret: "private token" }),
-      new FullpartyTransportError("private message", "timeout"),
-    ]) {
-      const check = await probeFullParty({ health: () => Promise.reject(failure) });
+  });
+
+  it.each([302, 404, 503])(
+    "reports FullParty health HTTP %i without exposing response details",
+    async (status) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response("private response detail", {
+          status,
+          headers: { location: "https://other.invalid/private" },
+        }),
+      );
+      const check = await probeFullParty("https://fixture.invalid", fetcher);
       expect(check.status).toBe("failed");
+      expect(check.detail).toContain(`HTTP ${String(status)}`);
       expect(check.detail).not.toContain("private");
-    }
+      expect(fetcher).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not expose raw website connection errors", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValue(new Error("private message"));
+    const check = await probeFullParty("https://fixture.invalid", fetcher);
+    expect(check.status).toBe("failed");
+    expect(check.detail).not.toContain("private");
   });
 
   it("protects configuration routes and allows staff to stage an audited offline change", async () => {

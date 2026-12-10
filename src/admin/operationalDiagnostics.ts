@@ -1,11 +1,6 @@
 import { performance } from "node:perf_hooks";
 import type { HealthSnapshot, OperationalDiagnostics } from "@fullparty/admin/contracts";
 import { operationalDiagnosticsSchema } from "@fullparty/admin/schemas";
-import {
-  FullpartyApiError,
-  FullpartyTransportError,
-  type FullpartyApi,
-} from "../fullparty/client.js";
 import type { BotBridgeClient } from "./botBridgeClient.js";
 import type { BotLifecycle } from "./botLifecycle.js";
 
@@ -13,9 +8,11 @@ type Check = OperationalDiagnostics["checks"][number];
 const checkSchema = operationalDiagnosticsSchema.shape.checks.element;
 
 export async function probeFullParty(
-  fullparty: Pick<FullpartyApi, "health">,
+  websiteBaseUrl: string,
+  fetcher: typeof fetch = fetch,
 ): Promise<Check> {
   const started = performance.now();
+  const signal = AbortSignal.timeout(4_000);
   const result = (status: Check["status"], detail: string): Check => ({
     key: "fullparty",
     status,
@@ -23,28 +20,26 @@ export async function probeFullParty(
     latencyMs: Math.round(performance.now() - started),
   });
   try {
-    const body = await fullparty.health(AbortSignal.timeout(4_000));
-    const status = body?.status?.toLowerCase();
-    if (status === "unhealthy" || status === "down" || status === "error")
-      return result("failed", "The FullParty health endpoint reports an outage.");
-    if (status === "degraded")
-      return result("warning", "The FullParty health endpoint reports degraded service.");
+    // Laravel's public health route is at the web origin, not under the bot API prefix.
+    const url = new URL("/up", new URL(websiteBaseUrl).origin);
+    const response = await fetcher(url, { method: "GET", redirect: "manual", signal });
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok)
+      return result(
+        "failed",
+        `The FullParty website health check returned HTTP ${String(response.status)}.`,
+      );
     return result(
       "ok",
-      "The configured FullParty health endpoint responded successfully.",
+      "The FullParty website is reachable. This check does not verify API credentials.",
     );
-  } catch (error) {
-    if (error instanceof FullpartyApiError)
+  } catch {
+    if (signal.aborted)
       return result(
         "failed",
-        `The configured health endpoint returned HTTP ${String(error.status)}.`,
+        "The FullParty website did not respond within four seconds.",
       );
-    if (error instanceof FullpartyTransportError && error.code === "timeout")
-      return result(
-        "failed",
-        "The FullParty health endpoint did not respond within four seconds.",
-      );
-    return result("failed", "Unable to verify the configured FullParty health endpoint.");
+    return result("failed", "Unable to reach the FullParty website health endpoint.");
   }
 }
 
