@@ -110,6 +110,42 @@ describe("SqliteGuildRunReminderQueue", () => {
     expect(completedResult.jobId).not.toBe(reminderResult.jobId);
   });
 
+  it("preserves joining instructions through SQLite and a queue restart", async () => {
+    const data = {
+      ...createRunReminderData(),
+      run: {
+        starts_at: "2026-12-10T20:00:00Z",
+        joining_instructions: {
+          discord_required: true,
+          voice: "listen" as const,
+          gather_minutes: 0,
+          invite_url: "https://discord.gg/example",
+          channel: "Tower Voice 1",
+          extra_steps: "Meet at the entrance.\nAsk the host for the <raid> role.",
+        },
+      },
+    };
+    const first = await createQueue();
+    await first.queue.enqueue({ data, kind: "run_reminder" });
+    await first.queue.stop();
+    queues.splice(queues.indexOf(first.queue), 1);
+
+    const onFirstAttempt = vi.fn(() => Promise.resolve());
+    const processor = vi.fn(() => Promise.resolve({ ok: true }));
+    const resumed = await createQueue({
+      databasePath: first.databasePath,
+      onFirstAttempt,
+      processor,
+    });
+    resumed.queue.start();
+    await waitFor(() => readJobStatuses(first.databasePath)[0] === "completed");
+    expect(onFirstAttempt).toHaveBeenCalledExactlyOnceWith({
+      data,
+      kind: "run_reminder",
+    });
+    expect(processor).toHaveBeenCalledExactlyOnceWith({ data, kind: "run_reminder" });
+  });
+
   it("runs the first-attempt notice once across processing retries", async () => {
     const onFirstAttempt = vi.fn(() => Promise.resolve());
     const processor = vi

@@ -492,6 +492,44 @@ existing `discord.notification.delivery` event with type
 `runs.starting_soon`; subscriptions, recipient selection, signature verification,
 and delivery deduplication remain unchanged.
 
+## Reminder joining instructions
+
+Both `runs.starting_soon` and `runs.starting_now` support optional
+`data.notification.payload.joining_instructions` in personal notifications:
+
+```json
+{
+  "discord_required": true,
+  "voice": "listen",
+  "gather_minutes": 15,
+  "invite_url": "https://discord.gg/example",
+  "channel": "Tower Voice 1",
+  "extra_steps": "Meet at the entrance.\nAsk the host for the <raid> role."
+}
+```
+
+- `discord_required`: `true` means required; `false` means optional.
+- `voice`: `none` is optional, `listen` requires listening, `mic` requires a microphone.
+- `gather_minutes`: minutes before `starts_at`. Zero means gather at the run start;
+  missing/null omits the gathering line. Valid start times produce Discord absolute
+  and relative timestamps. Without a usable date, only the offset is displayed.
+- Personal DMs show supplied channel names and multiline extra steps as plain text,
+  with markdown escaped and mentions suppressed. Text is bounded to Discord limits.
+  A valid HTTP(S) `invite_url` provides the **Join Run Discord** button, taking
+  precedence over the generic group Discord link for this reminder.
+
+The website controls recipient-specific private fields. The bot does not fill in
+missing channel names, invite URLs, or extra steps from any other recipient or cache.
+Absent or invalid optional instructions do not block reminder delivery.
+
+For `discord.guild.run_reminder`, instructions live at
+`data.run.joining_instructions`. The shared automation-start notice shows **only**
+the Discord requirement, voice requirement, and gathering time. Private details
+are never included in the guild message, even when supplied in this webhook.
+Guild reminders do not send additional DMs, including to `source: "slot"`
+participants: the existing personal notification handles private delivery through
+the normal DM queue and cooldown, without duplicate messages.
+
 ## Automation event addition
 
 Add optional `data.run_url` to `discord.guild.run_reminder`,

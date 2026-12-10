@@ -10,6 +10,7 @@ import {
   type MessageCreateOptions,
 } from "discord.js";
 
+import { formatPersonalJoiningInstructions } from "../discord/joiningInstructions.js";
 import { getDesignationDisplayName } from "./formatters/assignments.js";
 import { getAssignmentExtraFields } from "./formatters/roster.js";
 import { getRunCompletionDetails } from "./formatters/completion.js";
@@ -19,6 +20,7 @@ import {
   getDisplayStringValue,
   getLocalizedLabel,
   getNotificationStartsAt,
+  getNotificationStartTime,
   getRecordValue,
 } from "./formatters/values.js";
 import { humanizeIdentifier, truncateForDiscord } from "./notificationText.js";
@@ -348,6 +350,18 @@ function assignmentCopy(context: Context): { title: string; summary: string } {
 }
 
 function runMessage(context: Context): APIMessageTopLevelComponent[] {
+  const isReminder =
+    context.data.notification.type === "runs.starting_soon" ||
+    context.data.notification.type === "runs.starting_now";
+  const joining = isReminder
+    ? formatPersonalJoiningInstructions(
+        context.payload.joining_instructions,
+        getNotificationStartTime(context.data),
+      )
+    : undefined;
+  const joiningSection = joining?.text
+    ? [separator(), text(`### Joining Instructions\n${joining.text}`)]
+    : [];
   const components: APIMessageTopLevelComponent[] = [
     container(
       9917105,
@@ -381,8 +395,9 @@ function runMessage(context: Context): APIMessageTopLevelComponent[] {
       components.push(
         container(16096779, [
           text(
-            "### Run Starting now\nMake sure to join the group and their VC if it's available.",
+            "### Run Starting now\nYour run is starting. Get ready to join your group.",
           ),
+          ...joiningSection,
         ]),
       );
       break;
@@ -392,6 +407,7 @@ function runMessage(context: Context): APIMessageTopLevelComponent[] {
         text(
           `### Run Starting soon\nThe Run is starting ${relative ?? "soon"}, make sure to prepare and join the group on time.`,
         ),
+        ...joiningSection,
       ];
       const { partyLeads, runHost } = getRunContacts(context.data, context.payload);
       if (partyLeads)
@@ -413,7 +429,10 @@ function runMessage(context: Context): APIMessageTopLevelComponent[] {
   }
   appendLinks(components, [
     ["View Run", context.runUrl],
-    ["Discord Server", context.discordUrl],
+    [
+      joining?.inviteUrl ? "Join Run Discord" : "Discord Server",
+      joining?.inviteUrl ?? context.discordUrl,
+    ],
   ]);
   return components;
 }
@@ -488,8 +507,12 @@ function runHeader(
       type: ComponentType.MediaGallery,
       items: [{ media: { url: context.banner } }],
     });
-  // Starting-soon reminders reserve space for complete contact lines and mentions.
-  const labelLimit = context.data.notification.type === "runs.starting_soon" ? 240 : 800;
+  // Reminders reserve space for joining instructions and complete contact lines.
+  const labelLimit = ["runs.starting_soon", "runs.starting_now"].includes(
+    context.data.notification.type,
+  )
+    ? 240
+    : 800;
   const lines = [`## ${plain(context.title, labelLimit)}`, hostLine(context, labelLimit)];
   if (context.startsAt)
     lines.push(

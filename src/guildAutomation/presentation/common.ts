@@ -1,4 +1,5 @@
 import type { APIEmbed, APIEmbedField, MessageCreateOptions } from "discord.js";
+import { formatPublicJoiningInstructions } from "../../discord/joiningInstructions.js";
 import { formatDiscordDateTime } from "../../lib/discordTimestamps.js";
 import type { GuildRunCompletedData, GuildRunReminderData } from "../runReminderTypes.js";
 import { createFailureDetailsButtonRow } from "./failures.js";
@@ -11,7 +12,12 @@ export function buildGuildRunAutomationStartedMessage(
     data.reminder_type === "starting_now"
       ? `Run #${String(data.run_id)} Starting Now`
       : `Upcoming Run #${String(data.run_id)}`;
-  const startsLine = formatRunStartsLine(data.starts_at);
+  const startsAt = data.run?.starts_at ?? data.starts_at;
+  const startsLine = formatRunStartsLine(startsAt);
+  const joining = formatPublicJoiningInstructions(
+    data.run?.joining_instructions,
+    startsAt,
+  );
 
   return {
     allowedMentions: {
@@ -20,6 +26,7 @@ export function buildGuildRunAutomationStartedMessage(
     content: [
       `⚙️ Automation started for ${runLabel}${runName ? `: ${runName}` : ""}.`,
       startsLine,
+      joining ? `**Joining Requirements**\n${joining}` : undefined,
       "Role assignment and nickname sync status will follow here.",
     ]
       .filter((line): line is string => Boolean(line))

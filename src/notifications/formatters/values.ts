@@ -15,19 +15,21 @@ export function getPayloadDisplayStringValue(
 export function getNotificationStartsAt(
   data: NotificationDeliveryData,
 ): string | undefined {
-  return formatDiscordDateTime(
+  return formatDiscordDateTime(getNotificationStartTime(data));
+}
+
+export function getNotificationStartTime(
+  data: NotificationDeliveryData,
+): string | undefined {
+  return (
     getDisplayStringValue(data.notification.params.starts_at) ??
-      getDisplayStringValue(data.notification.params.start_at) ??
-      getPayloadRawStringValue(data.notification.payload, "starts_at") ??
-      getPayloadRawStringValue(data.notification.payload, "start_at") ??
-      getNestedPayloadRawStringValue(data.notification.payload, "run", "starts_at") ??
-      getNestedPayloadRawStringValue(data.notification.payload, "run", "start_at") ??
-      getNestedPayloadRawStringValue(
-        data.notification.payload,
-        "activity",
-        "starts_at",
-      ) ??
-      getNestedPayloadRawStringValue(data.notification.payload, "activity", "start_at"),
+    getDisplayStringValue(data.notification.params.start_at) ??
+    getPayloadRawStringValue(data.notification.payload, "starts_at") ??
+    getPayloadRawStringValue(data.notification.payload, "start_at") ??
+    getNestedPayloadRawStringValue(data.notification.payload, "run", "starts_at") ??
+    getNestedPayloadRawStringValue(data.notification.payload, "run", "start_at") ??
+    getNestedPayloadRawStringValue(data.notification.payload, "activity", "starts_at") ??
+    getNestedPayloadRawStringValue(data.notification.payload, "activity", "start_at")
   );
 }
 

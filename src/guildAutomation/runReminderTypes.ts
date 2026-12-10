@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { joiningInstructionsSchema } from "../fullparty/joiningInstructions.js";
 
 function isInputRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86,6 +87,7 @@ export const guildRunReminderDataSchema = z.looseObject({
   run: z
     .looseObject({
       activity_type: runActivityTypeSchema.nullish(),
+      joining_instructions: joiningInstructionsSchema,
       starts_at: z.string().trim().min(1).nullish(),
     })
     .nullish(),

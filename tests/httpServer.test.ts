@@ -1604,6 +1604,97 @@ describe("Fullparty webhook server", () => {
     },
   );
 
+  it.each(["starting_soon", "starting_now"] as const)(
+    "renders joining instructions from signed %s webhooks without extra guild DMs",
+    async (reminderType) => {
+      const logMessages: MessageCreateOptions[] = [];
+      const send = vi
+        .fn<(message: MessageCreateOptions) => Promise<{ id: string }>>()
+        .mockResolvedValue({ id: "reminder-dm" });
+      const fetchUser = vi.fn(() => Promise.resolve({ send }));
+      const context = createContext();
+      context.guildSettings.get = (guildId) =>
+        Promise.resolve({
+          guildId,
+          botLogChannelId: "bot-log-channel-id",
+          syncDiscordNamesToFf14: false,
+        });
+      const baseUrl = await listen(
+        createTestServer({
+          context,
+          client: {
+            users: { fetch: fetchUser },
+            channels: {
+              fetch: () =>
+                Promise.resolve({
+                  send: (message: MessageCreateOptions) => {
+                    logMessages.push(message);
+                    return Promise.resolve({ id: "guild-message" });
+                  },
+                }),
+            },
+          } as never,
+        }),
+      );
+      const type = `runs.${reminderType}`;
+      const run = {
+        starts_at: "2026-12-10T20:00:00Z",
+        joining_instructions: {
+          discord_required: true,
+          voice: "mic",
+          gather_minutes: 0,
+          invite_url: "https://discord.gg/private-run",
+          channel: "Tower Voice 1",
+          extra_steps: "Ask the host for the <raid> role. @everyone",
+        },
+      };
+
+      await expect(
+        postAction(baseUrl, {
+          event: "discord.notification.delivery",
+          data: {
+            type,
+            category: "runs_and_reminders",
+            discord_user: { id: "234567890123456785" },
+            notification_delivery_id: 123,
+            notification_event_id: 456,
+            notification: { type, category: "runs_and_reminders", payload: run },
+          },
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+      expect(send).toHaveBeenCalledOnce();
+      const personal = send.mock.calls[0]?.[0];
+      expect(messageText(personal)).toContain("**Channel:** Tower Voice 1");
+      expect(messageText(personal)).toContain("**Gather:** At the run start");
+      expect(messageText(personal)).not.toContain("@everyone");
+      expect(personal?.allowedMentions).toEqual({ parse: [], repliedUser: false });
+
+      await expect(
+        postAction(baseUrl, {
+          event: "discord.guild.run_reminder",
+          data: {
+            type,
+            reminder_type: reminderType,
+            discord_guild_id: "123456789012345678",
+            run_id: 123,
+            participants: [
+              { discord_user_id: "234567890123456785", source: "slot" },
+              { discord_user_id: "234567890123456786", source: "application" },
+            ],
+            run,
+          },
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+      expect(logMessages[0]?.content).toContain("**Joining Requirements**");
+      expect(logMessages[0]?.content).toContain("**Voice:** Microphone required");
+      expect(JSON.stringify(logMessages)).not.toMatch(
+        /Tower Voice|private-run|<raid>|@everyone/u,
+      );
+      expect(fetchUser).toHaveBeenCalledExactlyOnceWith("234567890123456785");
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
   it("queues guild run reminders when a queue is configured", async () => {
     const queuedPayloads: unknown[] = [];
     const context: BotContext = {
