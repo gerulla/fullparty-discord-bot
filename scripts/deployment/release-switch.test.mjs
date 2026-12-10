@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,6 +72,12 @@ test("release deployment pins verified revisions and rolls back a failed readine
 
     fixtureCommand(
       commands,
+      "tar",
+      `printf '%s\\n' "$(umask)" >>"$FP_CALLS/archive-umask"
+      command -p tar "$@"`,
+    );
+    fixtureCommand(
+      commands,
       "npm",
       `
       printf '%s\n' "$*" >>"$FP_CALLS/npm"
@@ -119,7 +126,7 @@ test("release deployment pins verified revisions and rolls back a failed readine
         bash,
         [
           "-c",
-          'export PATH="$FP_BIN:$PATH"; exec bash "$@"',
+          'umask 077; export PATH="$FP_BIN:$PATH"; exec bash "$@"',
           "bash",
           posix(script),
           ...args,
@@ -156,6 +163,15 @@ test("release deployment pins verified revisions and rolls back a failed readine
     assert.match(success(["--prepare", first]), /without touching the live services/u);
     assert.equal(existsSync(join(calls, "systemctl")), false);
     assert.equal(existsSync(join(runtime, "releases", first, ".env")), false);
+    assert.match(readFileSync(join(calls, "archive-umask"), "utf8").trim(), /^0*22$/u);
+    if (process.platform !== "win32") {
+      for (const file of [".release-revision", "fixture.txt", "dist/index.js"]) {
+        assert.equal(
+          statSync(join(runtime, "releases", first, file)).mode & 0o777,
+          0o644,
+        );
+      }
+    }
     writeFileSync(marker, "");
     assert.match(invoke([first]).output, /first activation manually/u);
     success(["--activate", first]);

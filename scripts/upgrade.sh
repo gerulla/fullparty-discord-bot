@@ -117,6 +117,11 @@ as_deployer git -C "$app" show "$revision:scripts/deploy-production.sh" >"$backu
 as_deployer bash -s -- --prepare "$revision" <"$backup/deploy-production.sh"
 release="$runtime/releases/$revision"
 [[ "$(cat "$release/.release-revision")" == "$revision" ]] || fail 'The staged release does not match the checked-out revision.'
+for identity in fullparty-bot fullparty-dashboard; do
+  for file in .release-revision admin/package.json dist/index.js dist/application/dashboard.js admin/ui/dist/index.html; do
+    runuser -u "$identity" -- test -r "$release/$file" || fail "The staged release is not readable by $identity ($file). Pull and stage the fixed release before retrying."
+  done
+done
 
 # Perform all optional review and build work before taking the existing bot offline.
 say 'The bot will be briefly offline. Pause FullParty outbound delivery first if it cannot retry.'
@@ -254,26 +259,27 @@ install -m 0644 "$backup/current" "$runtime/current"
 systemctl daemon-reload
 
 ready() {
-  local port="$1" until="$((SECONDS + 90))" result
+  local port="$1" unit="$2" until="$((SECONDS + 90))" result
   while (( SECONDS < until )); do
     if result="$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/ready" 2>/dev/null)" &&
        "$node" -e 'try { const data = JSON.parse(require("node:fs").readFileSync(0,"utf8")); if (!data.ready || data.revision !== process.argv[1]) process.exitCode = 1; } catch { process.exitCode = 1; }' "$revision" <<<"$result"; then
       return 0
     fi
+    if systemctl is-failed --quiet "$unit"; then break; fi
     sleep 1
   done
-  printf 'Service on port %s did not become ready. See journalctl for the service logs.\n' "$port" >&2
+  printf '%s did not become ready on port %s. Run: sudo journalctl -u %s -n 50 --no-pager\n' "$unit" "$port" "$unit" >&2
   return 1
 }
 
 systemctl start "$dashboard"
-ready 3001
+ready 3001 "$dashboard"
 [[ "$(curl --noproxy '*' --silent --max-time 2 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3001/admin/api/metrics)" == 401 ]] || fail 'The dashboard did not reject an unauthenticated request.'
 systemctl reload nginx.service
 split_bot_attempted=1
 systemctl start "$bot"
-ready 3000
-ready 3001
+ready 3000 "$bot"
+ready 3001 "$dashboard"
 systemctl enable "$bot" "$dashboard"
 install -m 0644 /dev/null "$config/split-deploy"
 cutover_finished=1

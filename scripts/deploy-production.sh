@@ -51,15 +51,17 @@ built_release() {
     "$(cat "$folder/.release-revision")" == "$1" ]]
 }
 
-prepare() {
+prepare() (
   local hash="$1" folder="$RUNTIME_DIR/releases/$1" staging
   if built_release "$hash"; then return; fi
   [[ ! -e "$folder" && ! -L "$folder" ]] || fail "Release path already exists and is not a valid build."
+  # The installer uses a private umask for backups; service accounts must read release files.
+  umask 022
   staging="$(mktemp -d "$RUNTIME_DIR/releases/.build.XXXXXXXX")"
   printf 'Building %s in %s\n' "$hash" "$staging"
   # No state, host environment files, or credentials are copied from the checkout.
   git archive "$hash" | tar -xf - -C "$staging"
-  if ! (cd "$staging" && umask 022 && npm ci --include=dev && npm run build); then
+  if ! (cd "$staging" && npm ci --include=dev && npm run build); then
     fail "Build failed; live services are unchanged. Inspect the incomplete staging directory."
   fi
   [[ -f "$staging/dist/index.js" && -f "$staging/dist/application/dashboard.js" &&
@@ -67,7 +69,7 @@ prepare() {
   printf '%s\n' "$hash" >"$staging/.release-revision"
   chmod 755 "$staging"
   mv -T -- "$staging" "$folder"
-}
+)
 
 switch_pointer() {
   local name="$1" hash="$2" next="$RUNTIME_DIR/.$1.$$"
