@@ -4,7 +4,14 @@ import {
   createAutomationFailureDetailsCustomId,
   storeAutomationFailureDetails,
 } from "../automationFailureDetails.js";
-import { formatParticipantCharacterLabel } from "../participants.js";
+import {
+  formatParticipantCharacterLabel,
+  getRunReminderDiscordUserIds,
+  getRunReminderGuestCount,
+  getRunReminderPlacedUserCount,
+  getRunReminderUnlinkedParticipants,
+  getRunReminderUnlinkedPlacedUserCount,
+} from "../participants.js";
 import type { GuildRunCompletedData, GuildRunReminderData } from "../runReminderTypes.js";
 import type { RunReminderFailure } from "../types.js";
 import {
@@ -56,49 +63,94 @@ export function createAutomationFailureSection(
   };
 }
 
-export function createUnlinkedPlacedUsersSection(
+export function createGuestSection(
   data: GuildRunReminderData,
-  unlinkedCount: number,
 ): AutomationFailureDetailsSection | undefined {
-  const unlinkedParticipants = data.unlinked_participants;
-
-  if (unlinkedParticipants.length > 0) {
-    return {
-      details: unlinkedParticipants.map((participant) => {
-        const characterLabel = formatParticipantCharacterLabel(participant);
-        const subject = characterLabel ?? "Unlinked placed user";
-        const context = [
-          typeof participant.is_group_member === "boolean"
-            ? `Group Member: ${participant.is_group_member ? "yes" : "no"}`
-            : undefined,
-          participant.group_role ? `Group Role: ${participant.group_role}` : undefined,
-        ]
-          .filter((value): value is string => Boolean(value))
-          .join(", ");
-
-        return {
-          reason: `No Discord Account Linked.${context ? ` ${context}.` : ""}`,
-          subject,
-        };
-      }),
-      title: "Users Not Linked On FullParty",
-    };
-  }
-
-  if (unlinkedCount <= 0) {
+  const count = getRunReminderGuestCount(data);
+  if (!count) {
     return undefined;
   }
 
-  return {
-    details: [
-      {
-        reason:
-          "FullParty reported placed users without an active linked Discord account. The site only sends this as a count, so the bot cannot name those users here yet.",
-        subject: `${String(unlinkedCount)} unlinked ${formatPlural(unlinkedCount, "user")}`,
-      },
-    ],
-    title: "Users Not Linked On FullParty",
-  };
+  const details = (data.guest_participants ?? []).map(({ character }) => {
+    const name = character.name || "Unnamed character";
+    return {
+      subject: character.world ? `${name} [${character.world}]` : name,
+      reason: "Applied as a guest.",
+    };
+  });
+  const missing = count - details.length;
+  if (missing > 0) {
+    details.push({
+      subject: `${String(missing)} unnamed ${formatPlural(missing, "guest")}`,
+      reason: "FullParty did not include character details.",
+    });
+  }
+
+  return { title: `Guest Applications (${String(count)})`, details };
+}
+
+export function formatGuestNames(section: AutomationFailureDetailsSection): string {
+  const names = section.details
+    .slice(0, 5)
+    .map(({ subject }) => `> \`${truncateText(subject, 80)}\``);
+  if (section.details.length > names.length) {
+    names.push("> See Roster Details for the full list.");
+  }
+
+  return names.join("\n");
+}
+
+export function createRosterFailureSections(
+  data: GuildRunReminderData,
+): AutomationFailureDetailsSection[] {
+  const participants = getRunReminderUnlinkedParticipants(data);
+  const unlinkedCount = getRunReminderUnlinkedPlacedUserCount(data);
+  const unnamedCount = unlinkedCount - participants.length;
+  const missingCount =
+    getRunReminderPlacedUserCount(data) -
+    getRunReminderDiscordUserIds(data).length -
+    unlinkedCount;
+  const details = participants.map((participant) => {
+    const subject =
+      formatParticipantCharacterLabel(participant) ?? "Unlinked placed user";
+    const context = [
+      typeof participant.is_group_member === "boolean"
+        ? `Group Member: ${participant.is_group_member ? "yes" : "no"}`
+        : undefined,
+      participant.group_role ? `Group Role: ${participant.group_role}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    return {
+      reason: `No Discord Account Linked.${context ? ` ${context}.` : ""}`,
+      subject,
+    };
+  });
+  if (unnamedCount > 0) {
+    details.push({
+      reason:
+        "FullParty reported these users as unlinked but did not include their details.",
+      subject: `${String(unnamedCount)} unnamed unlinked ${formatPlural(unnamedCount, "user")}`,
+    });
+  }
+  const sections: AutomationFailureDetailsSection[] = [];
+  if (details.length > 0) {
+    sections.push({ details, title: "Users Not Linked On FullParty" });
+  }
+  if (missingCount > 0) {
+    sections.push({
+      details: [
+        {
+          reason:
+            "FullParty included these users in the roster total but did not send their details or Discord link status.",
+          subject: `${String(missingCount)} unresolved roster ${formatPlural(missingCount, "user")}`,
+        },
+      ],
+      title: "Roster Details Not Provided",
+    });
+  }
+  return sections;
 }
 
 export function createAutomationFailureDetailsContext(
@@ -135,7 +187,10 @@ export function createRunCompletedFailureDetailsContext(
     .join("\n");
 }
 
-export function createFailureDetailsButtonRow(detailsId: string) {
+export function createFailureDetailsButtonRow(
+  detailsId: string,
+  label = "Failure Details",
+) {
   return {
     components: [
       {
@@ -143,7 +198,7 @@ export function createFailureDetailsButtonRow(detailsId: string) {
         emoji: {
           name: "🔎",
         },
-        label: "Failure Details",
+        label,
         style: 2,
         type: 2,
       },

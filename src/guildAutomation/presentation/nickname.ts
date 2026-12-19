@@ -7,6 +7,8 @@ import {
   createAutomationFailureDetailsContext,
   createAutomationFailureDetailsId,
   createAutomationFailureSection,
+  createGuestSection,
+  formatGuestNames,
 } from "./failures.js";
 import {
   createAutomationV2Message,
@@ -18,13 +20,17 @@ export function buildRunReminderNicknameSyncLogMessage(
   data: GuildRunReminderData,
   result: NicknameSyncResult,
 ): MessageCreateOptions {
-  const copy = nicknameSyncCopy(data, result);
+  const guests = createGuestSection(data);
+  const copy = nicknameSyncCopy(data, result, guests);
   return createAutomationV2Message({
     ...copy,
     failureDetailsId: createAutomationFailureDetailsId({
       context: createAutomationFailureDetailsContext(data),
-      sections: [createAutomationFailureSection("Nickname Sync Failures", copy.failures)],
-      title: "Nickname Sync Failure Details",
+      sections: [
+        createAutomationFailureSection("Nickname Sync Failures", copy.failures),
+        guests,
+      ],
+      title: guests ? "Nickname Sync Details" : "Nickname Sync Failure Details",
     }),
   });
 }
@@ -32,6 +38,7 @@ export function buildRunReminderNicknameSyncLogMessage(
 export function nicknameSyncCopy(
   data: GuildRunReminderData,
   result: NicknameSyncResult,
+  guests = createGuestSection(data),
 ): AutomationV2Copy {
   const failedUserCount = result.nicknameFailedUserCount;
   const requestedUserCount = result.nicknameRequestedUserCount;
@@ -56,6 +63,7 @@ export function nicknameSyncCopy(
     `> ${String(failedUserCount)} ${formatPlural(failedUserCount, "user")} failed`,
     "### :fpupdate: Update Mode",
     "> Primary character\n> Name Surname [World]",
+    guests ? `### ${guests.title}\n${formatGuestNames(guests)}` : undefined,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
@@ -68,6 +76,7 @@ export function nicknameSyncCopy(
         : `All ${String(requestedUserCount)} ${formatPlural(requestedUserCount, "user")} have the correct nickname. ${String(syncedUserCount)} ${syncedUserCount === 1 ? "was" : "were"} updated and ${String(skippedUserCount)} ${skippedUserCount === 1 ? "was" : "were"} already correct.`;
 
   return {
+    detailsLabel: guests ? "Roster Details" : undefined,
     failureColor: status.color,
     description: createAutomationV2RunDescription(
       data,

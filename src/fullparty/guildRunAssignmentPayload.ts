@@ -213,6 +213,7 @@ function isRunLikeCandidate(value: Record<string, unknown>): boolean {
     "discord_user_ids",
     "display_name",
     "id",
+    "guest_participants",
     "participants",
     "reminder_type",
     "run",

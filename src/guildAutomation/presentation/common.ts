@@ -43,6 +43,7 @@ export function createBotLogEmbedMessage(options: {
   color: number;
   description: string;
   failureDetailsId?: string | undefined;
+  detailsLabel?: string | undefined;
   fields: APIEmbedField[];
   title: string;
 }): MessageCreateOptions {
@@ -61,7 +62,11 @@ export function createBotLogEmbedMessage(options: {
       parse: [],
     },
     ...(options.failureDetailsId
-      ? { components: [createFailureDetailsButtonRow(options.failureDetailsId)] }
+      ? {
+          components: [
+            createFailureDetailsButtonRow(options.failureDetailsId, options.detailsLabel),
+          ],
+        }
       : {}),
     embeds: [embed],
   };

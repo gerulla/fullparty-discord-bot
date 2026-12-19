@@ -2363,9 +2363,20 @@ describe("Fullparty webhook server", () => {
     );
   });
 
-  it("adds a failure details button to partial guild run reminder automation logs", async () => {
+  const reminderTypes = ["starting_soon", "starting_now"] as const;
+  it.each(reminderTypes)("%s reports the cross-region roster", async (reminderType) => {
     const logMessages: unknown[] = [];
+    const updatedNicknames: string[] = [];
     const runRoleStore = createMemoryRunRoleStore();
+    const unlinkedEu = {
+      character: { name: "No Discord", world: "Omega", datacenter: "Chaos" },
+      discord_user_id: null,
+      group_role: null,
+      is_discord_linked: false,
+      is_group_member: false,
+      source: "slot",
+      user_id: 789,
+    };
     const context: BotContext = {
       ...createContext(),
       guildRunRoles: runRoleStore,
@@ -2374,7 +2385,7 @@ describe("Fullparty webhook server", () => {
           Promise.resolve({
             botLogChannelId: "bot-log-channel-id",
             guildId,
-            syncDiscordNamesToFf14: false,
+            syncDiscordNamesToFf14: true,
             upcomingRaiderRoleId: "upcoming-raider-role-id",
           }),
         update: (guildId) => Promise.resolve({ guildId, syncDiscordNamesToFf14: false }),
@@ -2410,6 +2421,10 @@ describe("Fullparty webhook server", () => {
                               id: "bot-role-id",
                               name: "Bot Role",
                             },
+                          },
+                          setNickname: (nickname: string) => {
+                            updatedNicknames.push(nickname);
+                            return Promise.resolve({});
                           },
                         }),
                   me: {
@@ -2469,26 +2484,46 @@ describe("Fullparty webhook server", () => {
           activity_title: "Cloud of Darkness",
           discord_guild_id: "900100200300400500",
           discord_user_ids: ["123", "missing-user"],
-          participants: [],
-          reminder_type: "starting_soon",
-          run_id: 123,
-          starts_at: "2026-05-30T21:00:00+00:00",
-          type: "runs.starting_soon",
-          unlinked_count: 1,
-          unlinked_participants: [
+          participants: [
+            {
+              discord_user_id: "123",
+              primary_character: {
+                name: "Linked Raider",
+                world: "Leviathan",
+                datacenter: "Primal",
+              },
+            },
             {
               character: {
-                name: "No Discord",
+                name: "Missing Server Member",
                 world: "Omega",
+                datacenter: "Chaos",
+              },
+              discord_user_id: "missing-user",
+            },
+            unlinkedEu,
+            {
+              character: {
+                name: "Visiting Raider",
+                world: "Excalibur",
+                datacenter: "Primal",
               },
               discord_user_id: null,
-              group_role: null,
               is_discord_linked: false,
-              is_group_member: false,
-              source: "slot",
-              user_id: 789,
             },
           ],
+          reminder_type: reminderType,
+          run: { datacenter: "Chaos" },
+          run_id: 123,
+          starts_at: "2026-05-30T21:00:00+00:00",
+          total_placed_count: 7,
+          guest_count: 1,
+          guest_participants: [
+            { character: { name: "Guest Raider", world: "Excalibur" } },
+          ],
+          type: `runs.${reminderType}`,
+          unlinked_count: 3,
+          unlinked_participants: [{ user_id: unlinkedEu.user_id, discord_user_id: null }],
         },
         event: "discord.guild.run_reminder",
       }),
@@ -2496,7 +2531,10 @@ describe("Fullparty webhook server", () => {
       body: {
         result: {
           assignedUserCount: 1,
-          failedUserCount: 2,
+          failedUserCount: 5,
+          requestedUserCount: 6,
+          nicknameFailedUserCount: 5,
+          nicknameSyncedUserCount: 1,
         },
       },
       status: 200,
@@ -2509,6 +2547,15 @@ describe("Fullparty webhook server", () => {
     expect(messageText(logMessages[1])).toContain("Role Assignment - Partial");
     expect(messageText(logMessages[1])).toContain("`missing-user`: Unknown Member");
     expect(messageText(logMessages[1])).toContain("Failure Details");
+    for (const message of [logMessages[1], logMessages[2]]) {
+      expect(messageText(message)).toContain("Guest Applications (1)");
+      expect(messageText(message)).toContain("Guest Raider [Excalibur]");
+      expect(JSON.stringify(message)).toContain("Roster Details");
+    }
+    expect(updatedNicknames).toEqual(["Linked Raider [Leviathan]"]);
+    expect(messageText(logMessages[2])).toContain(
+      "`Visiting Raider [Excalibur]`: No Discord Account Linked",
+    );
 
     const detailCustomId = messageComponents(logMessages[1]).find((c) =>
       c.custom_id?.startsWith("automationfailures:"),
@@ -2537,6 +2584,15 @@ describe("Fullparty webhook server", () => {
         ) as string,
       }),
     ]);
+    expect(JSON.stringify(detailReplies)).toContain(
+      "`Visiting Raider [Excalibur]` - No Discord Account Linked.",
+    );
+    expect(JSON.stringify(detailReplies)).toContain("1 unnamed unlinked user");
+    expect(JSON.stringify(detailReplies)).toContain("1 unresolved roster user");
+    expect(JSON.stringify(detailReplies)).toContain(
+      "`Guest Raider [Excalibur]` - Applied as a guest.",
+    );
+    expect(JSON.stringify(detailReplies).match(/No Discord \[Omega\]/gu)).toHaveLength(1);
     expect(JSON.stringify(detailReplies)).not.toContain("user 789");
     expect(JSON.stringify(detailReplies)).not.toContain("Source:");
   });

@@ -12,6 +12,8 @@ import { FullpartyApiError } from "../fullparty/client.js";
 import { captureFullpartyCommandPayload } from "../fullparty/commandPayloadCapture.js";
 import { extractGuildRunReminderData } from "../fullparty/guildRunAssignmentPayload.js";
 import { GuildAutomationService } from "../guildAutomation/automationService.js";
+import { getRunReminderGuestCount } from "../guildAutomation/participants.js";
+import type { GuildRunReminderData } from "../guildAutomation/runReminderTypes.js";
 import type { RoleAssignmentResult } from "../guildAutomation/results.js";
 import { formatDiscordDateTime } from "../lib/discordTimestamps.js";
 import { requireGuildBotModerator } from "./guildCommandAccess.js";
@@ -247,7 +249,7 @@ function getRunAssignmentWindowError(startsAt: string | undefined): string | und
 function createAssignmentResultMessage(
   runId: number,
   result: RoleAssignmentResult,
-  data: Record<string, unknown>,
+  data: GuildRunReminderData,
   options: { debugBypassWindow?: boolean | undefined } = {},
 ): string {
   const assignedUserCount = getNumber(result, "assignedUserCount");
@@ -255,6 +257,9 @@ function createAssignmentResultMessage(
   const failedUserCount = getNumber(result, "failedUserCount");
   const totalPlacedCount = getNumber(data, "total_placed_count");
   const unlinkedCount = getNumber(data, "unlinked_count");
+  const guestCount = getRunReminderGuestCount(data);
+  const guestLine =
+    guestCount > 0 ? `Guest applications: ${String(guestCount)}.` : undefined;
   const roleId = getString(result, "roleId");
   const roleName = getString(result, "roleName");
   const skippedReason = getString(result, "skippedReason");
@@ -267,6 +272,7 @@ function createAssignmentResultMessage(
       options.debugBypassWindow
         ? `🧪 Debug role assignment checked for Run #${String(runId)}, but nothing was assigned.`
         : `⚠️ Role assignment checked for Run #${String(runId)}, but nothing was assigned.`,
+      ...(guestLine ? [guestLine] : []),
       roleLine,
       `Reason: ${humanizeSkippedReason(skippedReason)}`,
       "Check the bot-log channel for the full status embed.",
@@ -284,6 +290,7 @@ function createAssignmentResultMessage(
     totalPlacedCount > 0
       ? `Placed users: ${String(totalPlacedCount)} total${unlinkedCount > 0 ? `, ${String(unlinkedCount)} without linked Discord` : ""}.`
       : undefined,
+    guestLine,
     failedUserCount > 0 ? `Failed: ${String(failedUserCount)} users.` : undefined,
     roleLine,
     "Check the bot-log channel for the full status embed.",

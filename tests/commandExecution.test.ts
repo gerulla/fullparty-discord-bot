@@ -1713,7 +1713,11 @@ describe("command execution", () => {
           starts_at: startsAt,
           status: "assigned",
         },
-        total_placed_count: 2,
+        total_placed_count: 3,
+        guest_count: 1,
+        guest_participants: [
+          { character: { name: "Guest Raider", world: "Excalibur" } },
+        ],
         unlinked_count: 1,
       },
     };
@@ -1810,7 +1814,7 @@ describe("command execution", () => {
     expect(editReply.calls).toEqual([
       [
         {
-          content: `✅ Role assignment ran for Run #6932.\nAssigned 1/2 users.\nPlaced users: 2 total, 1 without linked Discord.\nFailed: 1 users.\nRun role: <@&run-role-id> (${expectedRunRoleName})\nCheck the bot-log channel for the full status embed.`,
+          content: `✅ Role assignment ran for Run #6932.\nAssigned 1/2 users.\nPlaced users: 3 total, 1 without linked Discord.\nGuest applications: 1.\nFailed: 1 users.\nRun role: <@&run-role-id> (${expectedRunRoleName})\nCheck the bot-log channel for the full status embed.`,
         },
       ],
     ]);

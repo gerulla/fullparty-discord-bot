@@ -82,6 +82,17 @@ export const guildRunReminderDataSchema = z.looseObject({
   discord_user_ids: z.array(z.string().trim().min(1)).default([]),
   group_id: z.number().int().positive().optional(),
   group_slug: z.string().trim().min(1).optional(),
+  guest_count: z.number().int().nonnegative().optional(),
+  guest_participants: z
+    .array(
+      z.object({
+        character: z.object({
+          name: z.string().trim().nullish(),
+          world: z.string().trim().nullish(),
+        }),
+      }),
+    )
+    .optional(),
   participants: guildRunParticipantsSchema,
   reminder_type: z.enum(["starting_soon", "starting_now"]),
   run: z

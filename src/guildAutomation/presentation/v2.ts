@@ -22,6 +22,7 @@ export type AutomationV2Copy = {
   failures: RunReminderFailure[];
   failureColor: number;
   runUrl?: string | undefined;
+  detailsLabel?: string | undefined;
 };
 
 export function createAutomationV2Message(
@@ -49,7 +50,10 @@ export function createAutomationV2Message(
   }
 
   const buttons: APIButtonComponent[] = options.failureDetailsId
-    ? [...createFailureDetailsButtonRow(options.failureDetailsId).components]
+    ? [
+        ...createFailureDetailsButtonRow(options.failureDetailsId, options.detailsLabel)
+          .components,
+      ]
     : [];
 
   if (options.runUrl && isRunLink(options.runUrl)) {

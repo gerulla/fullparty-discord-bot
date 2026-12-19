@@ -1,5 +1,4 @@
 import type { APIEmbedField, MessageCreateOptions } from "discord.js";
-import { getRunReminderUnlinkedPlacedUserCount } from "../participants.js";
 import type { RoleAssignmentResult } from "../results.js";
 import type { GuildRunReminderData } from "../runReminderTypes.js";
 import type { SyncStatus } from "./common.js";
@@ -15,7 +14,9 @@ import {
   createAutomationFailureDetailsId,
   createAutomationFailureSection,
   createFailuresField,
-  createUnlinkedPlacedUsersSection,
+  createGuestSection,
+  createRosterFailureSections,
+  formatGuestNames,
 } from "./failures.js";
 import {
   createAutomationV2Message,
@@ -30,19 +31,18 @@ export function buildRunReminderRoleSyncLogMessage(
   if (result.roleDryRun) {
     return buildLegacyRoleSyncLogMessage(data, result);
   }
-  const copy = roleAssignmentCopy(data, result);
+  const guests = createGuestSection(data);
+  const copy = roleAssignmentCopy(data, result, guests);
   return createAutomationV2Message({
     ...copy,
     failureDetailsId: createAutomationFailureDetailsId({
       context: createAutomationFailureDetailsContext(data),
       sections: [
         createAutomationFailureSection("Role Assignment Failures", copy.failures),
-        createUnlinkedPlacedUsersSection(
-          data,
-          getRunReminderUnlinkedPlacedUserCount(data),
-        ),
+        ...createRosterFailureSections(data),
+        guests,
       ],
-      title: "Role Assignment Failure Details",
+      title: guests ? "Role Assignment Details" : "Role Assignment Failure Details",
     }),
   });
 }
@@ -50,6 +50,7 @@ export function buildRunReminderRoleSyncLogMessage(
 export function roleAssignmentCopy(
   data: GuildRunReminderData,
   result: RoleAssignmentResult,
+  guests = createGuestSection(data),
 ): AutomationV2Copy {
   const { assignedUserCount, failedUserCount, requestedUserCount, skippedReason } =
     result;
@@ -73,6 +74,7 @@ export function roleAssignmentCopy(
     `> ${result.templateRoleId ? `<@&${result.templateRoleId}>` : "Not configured"} > ${result.roleId ? `<@&${result.roleId}>` : "Not created"}`,
     "### :fpnametag: Channel Access",
     `> ${copiedOverwriteCount > 0 ? `${String(copiedOverwriteCount)} ${formatPlural(copiedOverwriteCount, "overwrite")} copied` : "No overwrites copied"}`,
+    guests ? `### ${guests.title}\n${formatGuestNames(guests)}` : undefined,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
@@ -88,6 +90,7 @@ export function roleAssignmentCopy(
       requestedUserCount,
       skippedReason,
     ),
+    detailsLabel: guests ? "Roster Details" : undefined,
     failureColor: status.color,
     failures,
     note,
@@ -113,7 +116,6 @@ function buildLegacyRoleSyncLogMessage(
   const skippedReason = result.skippedReason;
   const templateRoleId = result.templateRoleId;
   const failures = result.failures ?? [];
-  const unlinkedCount = getRunReminderUnlinkedPlacedUserCount(data);
   const status = getRoleSyncStatus({
     assignedUserCount,
     failedUserCount,
@@ -195,6 +197,10 @@ function buildLegacyRoleSyncLogMessage(
     });
   }
 
+  const guests = createGuestSection(data);
+  if (guests) {
+    fields.push({ name: guests.title, value: formatGuestNames(guests) });
+  }
   const failureField = createFailuresField(failures);
 
   if (failureField) {
@@ -204,13 +210,15 @@ function buildLegacyRoleSyncLogMessage(
   return createBotLogEmbedMessage({
     color: status.color,
     description: createRunReminderDescription(data, requestedUserCount, skippedReason),
+    detailsLabel: guests ? "Roster Details" : undefined,
     failureDetailsId: createAutomationFailureDetailsId({
       context: createAutomationFailureDetailsContext(data),
       sections: [
         createAutomationFailureSection("Role Assignment Failures", failures),
-        createUnlinkedPlacedUsersSection(data, unlinkedCount),
+        ...createRosterFailureSections(data),
+        guests,
       ],
-      title: "Role Assignment Failure Details",
+      title: guests ? "Role Assignment Details" : "Role Assignment Failure Details",
     }),
     fields,
     title: `${dryRun ? "🧪 Role Assignment Dry Run" : "🛡️ Role Assignment"} - ${status.titleSuffix}`,
