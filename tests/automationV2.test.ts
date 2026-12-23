@@ -2,6 +2,7 @@ import { MessageFlags, type MessageCreateOptions } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { replyWithAutomationFailureDetails } from "../src/guildAutomation/automationFailureDetails.js";
 import { buildRunRoleCleanupLogMessage } from "../src/guildAutomation/presentation/cleanup.js";
+import { createGuestSection } from "../src/guildAutomation/presentation/failures.js";
 import { buildRunReminderNicknameSyncLogMessage } from "../src/guildAutomation/presentation/nickname.js";
 import { buildRunReminderRoleSyncLogMessage } from "../src/guildAutomation/presentation/role.js";
 import type {
@@ -100,6 +101,23 @@ function expectV2(message: MessageCreateOptions): void {
 }
 
 describe("approved automation V2 designs", () => {
+  it("uses a fallback for blank, null, and omitted guest names", () => {
+    const data = guildRunReminderDataSchema.parse({
+      ...reminder,
+      guest_participants: [
+        { character: { name: "  ", world: "Excalibur" } },
+        { character: { name: null } },
+        { character: {} },
+      ],
+    });
+
+    expect(createGuestSection(data)?.details.map(({ subject }) => subject)).toEqual([
+      "Unnamed character [Excalibur]",
+      "Unnamed character",
+      "Unnamed character",
+    ]);
+  });
+
   it("uses real nickname counts, context, and the run link", () => {
     const message = buildRunReminderNicknameSyncLogMessage(reminder, nicknameResult);
     expectV2(message);

@@ -72,7 +72,7 @@ export function createGuestSection(
   }
 
   const details = (data.guest_participants ?? []).map(({ character }) => {
-    const name = character.name || "Unnamed character";
+    const name = character.name?.length ? character.name : "Unnamed character";
     return {
       subject: character.world ? `${name} [${character.world}]` : name,
       reason: "Applied as a guest.",
