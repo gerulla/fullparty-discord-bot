@@ -1,6 +1,7 @@
 import type { Client, MessageCreateOptions } from "discord.js";
 import { randomBytes } from "node:crypto";
 import type { BotContext } from "../bot/context.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { recordAdminDmDelivery } from "../admin/telemetryRecorder.js";
 import { HttpError } from "../http/httpError.js";
 import { activityTrace, traceActivity } from "../lib/activityTrace.js";
@@ -28,7 +29,10 @@ type SendableUser = {
 
 type DmDeliveryDependencies = {
   client: Pick<Client, "users"> & MessageEmojiSource;
-  context: Pick<BotContext, "adminStore" | "logger" | "userDmRateLimiter">;
+  context: Pick<
+    BotContext,
+    "adminStore" | "logger" | "tracePayloads" | "userDmRateLimiter"
+  >;
 };
 
 export async function sendUserDm(
@@ -64,6 +68,11 @@ export async function sendUserDm(
     );
 
     if (result.queued) {
+      captureTracePayload(options.context, "discord_dm", "Queued direct message", {
+        discord_user_id: discordUserId,
+        metadata: job.metadata,
+        message: job.message,
+      });
       recordAdminDmDelivery(options.context.adminStore, options.context.logger, {
         discordUserId,
         eventType: metadata.eventType,
@@ -111,6 +120,16 @@ async function deliverTracedDm(
   job: DmDeliveryJob,
 ): Promise<DmDeliveryResult> {
   const { discordUserId, message: messageOptions, metadata } = job;
+  captureTracePayload(
+    options.context,
+    "discord_dm",
+    metadata.notificationType ?? metadata.eventType ?? "Direct message",
+    {
+      discord_user_id: discordUserId,
+      metadata,
+      message: messageOptions,
+    },
+  );
   try {
     const result = await sendUserDmNow(
       options,

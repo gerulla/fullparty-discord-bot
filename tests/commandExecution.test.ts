@@ -1715,9 +1715,7 @@ describe("command execution", () => {
         },
         total_placed_count: 3,
         guest_count: 1,
-        guest_participants: [
-          { character: { name: "Guest Raider", world: "Excalibur" } },
-        ],
+        guest_participants: [{ character: { name: "Guest Raider", world: "Excalibur" } }],
         unlinked_count: 1,
       },
     };

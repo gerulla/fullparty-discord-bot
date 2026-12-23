@@ -11,6 +11,8 @@ import type {
 import {
   activityDetailSchema,
   activityPageSchema,
+  activityPayloadDetailSchema,
+  activityPayloadListSchema,
   adminAccountSchema,
   adminDiscordIdSchema,
   adminLoginResultSchema,
@@ -82,6 +84,23 @@ export class AdminApiClient {
     );
   }
 
+  public getActivityPayloads(trace: string, after: number | null, signal?: AbortSignal) {
+    return this.request(
+      `activity/trace/${trace}/payloads${after === null ? "" : `?after=${String(after)}`}`,
+      z.object({ data: activityPayloadListSchema }),
+      "GET",
+      signal,
+    );
+  }
+
+  public getActivityPayload(trace: string, capture: number, signal?: AbortSignal) {
+    return this.request(
+      `activity/trace/${trace}/payloads/${String(capture)}`,
+      z.object({ data: activityPayloadDetailSchema }),
+      "GET",
+      signal,
+    );
+  }
   public getDmQueueOverview(signal?: AbortSignal) {
     return this.request(
       "activity/dm-queue-overview",

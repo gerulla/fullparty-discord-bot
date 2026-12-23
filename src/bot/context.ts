@@ -1,6 +1,7 @@
 import type { AdminStore } from "@fullparty/admin";
 import type { AnnouncementService } from "../admin/announcements/service.js";
 import type { DiscordPairing } from "../admin/discordPairing.js";
+import type { TracePayloadStore } from "../admin/tracePayloadStore.js";
 import type { UserDmRateLimiter } from "../dm/userDmRateLimiter.js";
 import type { FullpartyApi } from "../fullparty/client.js";
 import type { GuildRunReminderQueue } from "../guildAutomation/runReminderQueue.js";
@@ -37,5 +38,6 @@ export type BotContext = {
   payloadCommandAllowedUserId?: string | undefined;
   payloads: LatestPayloadStore;
   runtimeLogs?: RuntimeLogBuffer | undefined;
+  tracePayloads?: Pick<TracePayloadStore, "capture"> | undefined;
   userDmRateLimiter?: UserDmRateLimiter | undefined;
 };

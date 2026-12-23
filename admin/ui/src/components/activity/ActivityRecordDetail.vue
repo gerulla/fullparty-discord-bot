@@ -17,6 +17,7 @@ import {
   activityTone,
 } from "../../lib/activity.js";
 import { formatDateTime } from "../../lib/formatters.js";
+import ActivityPayloadPanel from "./ActivityPayloadPanel.vue";
 
 const props = defineProps<{ kind: ActivityKind; id: number; returnSearch: string }>();
 const { api, describeError, navigate, refreshVersion } = useDashboardContext();
@@ -57,6 +58,8 @@ function goBack(): void {
 watch(
   () => [props.kind, props.id, refreshVersion.value],
   (_, __, onCleanup) => {
+    if (detail.value?.record.kind !== props.kind || detail.value.record.id !== props.id)
+      detail.value = null;
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     loading.value = true;
@@ -135,6 +138,11 @@ watch(
           ><Terminal :size="15" /> View trace in console</a
         >
       </section>
+      <ActivityPayloadPanel
+        v-if="detail.record.trace"
+        :key="detail.record.trace"
+        :trace="detail.record.trace"
+      />
       <section class="workspace-band">
         <div class="panel-heading"><h2>Related activity</h2></div>
         <p v-if="!detail.related.length" class="workspace-empty">

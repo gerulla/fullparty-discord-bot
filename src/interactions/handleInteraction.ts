@@ -6,6 +6,7 @@ import {
 } from "discord.js";
 
 import type { BotContext } from "../bot/context.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { CommandError } from "../commands/commandError.js";
 import { getCommandMap, getComponentCommand } from "../commands/index.js";
 import type { ChatInputCommand, SetupComponentInteraction } from "../commands/types.js";
@@ -30,8 +31,30 @@ export function createInteractionHandler(
 
   return async (interaction: Interaction) => {
     if (interaction.isChatInputCommand()) {
+      if (context.tracePayloads) {
+        captureTracePayload(context, "interaction", `/${interaction.commandName}`, {
+          id: interaction.id,
+          guild_id: interaction.guildId,
+          channel_id: interaction.channelId,
+          discord_user_id: interaction.user.id,
+          command: interaction.commandName,
+          options: summarizeOptions(interaction.options.data),
+        });
+      }
       await handleChatInputCommand(interaction, context, commandMap);
       return;
+    }
+
+    if (context.tracePayloads && interaction.isMessageComponent()) {
+      captureTracePayload(context, "interaction", "Discord component", {
+        id: interaction.id,
+        guild_id: interaction.guildId,
+        channel_id: interaction.channelId,
+        discord_user_id: interaction.user.id,
+        custom_id: interaction.customId,
+        message_id: interaction.message.id,
+        ...("values" in interaction ? { values: interaction.values } : {}),
+      });
     }
 
     if (
@@ -64,6 +87,18 @@ export function createInteractionHandler(
       await handleComponentInteraction(interaction, context, availableCommands);
     }
   };
+}
+
+function summarizeOptions(
+  options: ChatInputCommandInteraction["options"]["data"],
+): unknown {
+  return options.map(({ name, type, value, options: nested }) => ({
+    name,
+    type,
+    // The option name becomes a key so the archive can redact values such as /link token.
+    ...(value === undefined ? {} : { input: { [name]: value } }),
+    ...(nested ? { options: summarizeOptions(nested) } : {}),
+  }));
 }
 
 async function handleAutomationFailureDetailsInteraction(

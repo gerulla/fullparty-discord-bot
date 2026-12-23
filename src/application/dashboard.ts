@@ -15,6 +15,7 @@ import { memberCacheRefreshResultSchema } from "@fullparty/admin/schemas";
 import { z } from "zod";
 import { SqliteAnnouncementStore } from "../admin/announcements/store.js";
 import { handleActivityRoutes } from "../admin/activityRoutes.js";
+import { TracePayloadStore } from "../admin/tracePayloadStore.js";
 import { BotBridgeClient } from "../admin/botBridgeClient.js";
 import { BotLifecycle } from "../admin/botLifecycle.js";
 import { SystemdBotSupervisor } from "../admin/botSupervisor.js";
@@ -51,6 +52,7 @@ async function main(): Promise<void> {
   });
   const telemetry = new SqliteAdminStore(data);
   const activity = new ActivityQueries(data);
+  const tracePayloads = new TracePayloadStore(data);
   const profiles = new GuildProfileStore(data);
   const templates = new MessageTemplateStore(data);
   const pairing = new DiscordPairing(data);
@@ -134,7 +136,18 @@ async function main(): Promise<void> {
         )
       )
         return true;
-      if (handleActivityRoutes(request, response, url, activity)) return true;
+      if (
+        handleActivityRoutes(request, response, url, activity, tracePayloads, (id) => {
+          accessStore.audit(
+            principal.account.id,
+            "trace.payload_read",
+            String(id),
+            "success",
+            Date.now(),
+          );
+        })
+      )
+        return true;
       if (
         await handleGuildWorkspaceRoutes(request, response, url, principal, {
           profiles,

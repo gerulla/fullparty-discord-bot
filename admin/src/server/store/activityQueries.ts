@@ -339,7 +339,7 @@ function hints(record: ActivityRow): string[] {
     ];
   if (record.code === "invalid_payload")
     return [
-      "Compare the FullParty payload shape against the webhook contract. The original request body is not displayed.",
+      "Compare the saved payload, when available, with the FullParty webhook contract.",
     ];
   if (record.code === "missing_signature" || record.code === "invalid_signature")
     return [

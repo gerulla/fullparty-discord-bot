@@ -85,6 +85,20 @@ npm run build --workspace @fullparty/admin
 
 ## Diagnostics
 
+Under **Activity**, open a traced record to find **Trace payloads**. Expanding a
+traced **Console** entry also lets you open the same captures. Each capture is
+loaded separately and opening its JSON is audited. Captures start with this
+release; older events are not backfilled.
+
+The archive saves signed webhook JSON before application validation, traced
+Discord interactions, FullParty JSON API calls and responses, automation
+inputs/results, and layouts for traced bot-log messages and DMs. It does not save
+unsigned bodies, authentication headers, recognized secrets, attachments,
+private joining details, or rendered Discord message text and links. Copies are
+available for up to 30 days, subject to a 128 MiB archive budget. Single captures
+over 2 MiB are replaced with a marked JSON preview. These limits apply to the
+trace archive only, not queue data or backup retention.
+
 On **Servers**, **Refresh server list** checks the bot's current Discord
 memberships. An incomplete Discord response does not replace the saved list.
 Open a server to refresh its channels, roles, and bot permissions or request a

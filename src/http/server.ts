@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { handleAdminApiRequest } from "../admin/integration.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { recordAdminBotEvent } from "../admin/telemetryRecorder.js";
 import { reportError, runReportedTask } from "../health/errorReporter.js";
 import { createHealthResponse } from "../health/healthService.js";
@@ -92,6 +93,7 @@ async function handleRequest(
 ): Promise<void> {
   let url = new URL("http://localhost");
   let eventLogWritten = false;
+  let signatureVerified = false;
   let eventName: string | undefined;
   let event: FullpartyEvent | undefined;
 
@@ -130,6 +132,10 @@ async function handleRequest(
 
     if (request.method === "GET" && url.pathname === "/events") {
       handleHealthcheckRequest(request, response, options);
+      captureTracePayload(options.context, "webhook", integrationHealthcheckEvent, {
+        event: integrationHealthcheckEvent,
+        method: "GET",
+      });
       writeEventConsoleLog(
         request,
         url,
@@ -163,7 +169,9 @@ async function handleRequest(
       options.webhookSigningSecret,
       options.signatureToleranceSeconds ?? 300,
     );
+    signatureVerified = true;
     const receivedPayload = parseJsonBody(rawBody);
+    captureTracePayload(options.context, "webhook", "FullParty webhook", receivedPayload);
     options.context.payloads.set(receivedPayload, "FullParty event payload");
     event = parseEvent(receivedPayload);
     eventName = event.event;
@@ -176,6 +184,7 @@ async function handleRequest(
     );
     eventLogWritten = true;
     const result = await dispatchEvent(event, options);
+    captureTracePayload(options.context, "webhook_result", event.event, result);
     recordAdminBotEvent(options.context.adminStore, options.context.logger, {
       ...getAdminEventSubject(event, options.context),
       dataType: getEventDataType(event),
@@ -201,6 +210,11 @@ async function handleRequest(
     }
 
     if (url.pathname === "/events") {
+      if (signatureVerified) {
+        captureTracePayload(options.context, "webhook_result", "Webhook rejected", {
+          error_code: getEventErrorCode(error),
+        });
+      }
       recordWebhookFailure(options, request, url, error, eventName);
       recordAdminBotEvent(options.context.adminStore, options.context.logger, {
         ...(event && activityTrace()

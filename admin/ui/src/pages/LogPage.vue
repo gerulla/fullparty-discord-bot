@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ArrowDown, Pause, Play, Search } from "@lucide/vue";
+import { ArrowDown, FileJson, Pause, Play, Search, X } from "@lucide/vue";
 import { reactive, ref, watch } from "vue";
+import ActivityPayloadPanel from "../components/activity/ActivityPayloadPanel.vue";
 import { useDashboardContext } from "../composables/dashboardContext.js";
 import { formatLogTime, formatNumber, humanizeKey } from "../lib/formatters.js";
 
@@ -21,6 +22,7 @@ const {
 } = useDashboardContext();
 const draft = reactive({ ...logFilters.value });
 const expanded = ref("");
+const selectedTrace = ref("");
 watch(
   activeSearch,
   (value) => {
@@ -145,12 +147,22 @@ watch(
           </button>
           <code v-else>{{ entry.message }}</code>
         </div>
-        <dl v-if="entry.id === expanded" class="console-context compact-details">
-          <div v-for="(value, key) in entry.context" :key="key">
-            <dt>{{ humanizeKey(key) }}</dt>
-            <dd>{{ value }}</dd>
-          </div>
-        </dl>
+        <template v-if="entry.id === expanded">
+          <dl class="console-context compact-details">
+            <div v-for="(value, key) in entry.context" :key="key">
+              <dt>{{ humanizeKey(key) }}</dt>
+              <dd>{{ value }}</dd>
+            </div>
+          </dl>
+          <button
+            v-if="entry.context.traceId"
+            type="button"
+            class="inline-button"
+            @click="selectedTrace = entry.context.traceId"
+          >
+            <FileJson :size="15" /> View trace payloads
+          </button>
+        </template>
       </article>
     </div>
     <footer class="console-foot">
@@ -164,5 +176,19 @@ watch(
         <ArrowDown :size="16" /> Older entries
       </button>
     </footer>
+    <div v-if="selectedTrace">
+      <div class="panel-heading">
+        <span class="mono">{{ selectedTrace }}</span>
+        <button
+          type="button"
+          class="inline-button"
+          aria-label="Close trace payloads"
+          @click="selectedTrace = ''"
+        >
+          <X :size="15" />
+        </button>
+      </div>
+      <ActivityPayloadPanel :key="selectedTrace" :trace="selectedTrace" />
+    </div>
   </section>
 </template>

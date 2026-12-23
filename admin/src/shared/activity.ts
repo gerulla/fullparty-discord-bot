@@ -80,6 +80,35 @@ export const dmQueueOverviewSchema = z.object({
   oldestAt: z.string().nullable(),
 });
 
+export const activityPayloadSourceSchema = z.enum([
+  "webhook",
+  "webhook_result",
+  "interaction",
+  "fullparty_request",
+  "fullparty_response",
+  "automation_input",
+  "automation_result",
+  "discord_dm",
+  "discord_channel",
+]);
+export const activityPayloadSummarySchema = z.object({
+  id: z.number().int().positive(),
+  capturedAt: z.string(),
+  source: activityPayloadSourceSchema,
+  label: z.string(),
+  bytes: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+});
+export const activityPayloadListSchema = z.object({
+  captures: z.array(activityPayloadSummarySchema),
+  next: z.number().int().positive().nullable(),
+});
+export const activityPayloadDetailSchema = activityPayloadSummarySchema.extend({
+  json: z.string(),
+});
+export type ActivityPayloadSource = z.infer<typeof activityPayloadSourceSchema>;
+export type ActivityPayloadDetail = z.infer<typeof activityPayloadDetailSchema>;
+
 export type ActivityKind = z.infer<typeof activityKindSchema>;
 export type ActivityQuery = z.infer<typeof activityQuerySchema>;
 export type ActivityRow = z.infer<typeof activityRowSchema>;

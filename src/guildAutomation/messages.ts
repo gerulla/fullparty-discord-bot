@@ -1,4 +1,5 @@
 import type { MessageCreateOptions } from "discord.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { resolveV2MessageIcons } from "../discord/v2.js";
 import { recordAdminGuildMessage } from "../admin/telemetryRecorder.js";
 import { getDiscordApiErrorCode, getErrorMessage } from "../lib/errors.js";
@@ -16,6 +17,11 @@ export async function sendBotLogMessage(
   metadata: GuildMessageTelemetryMetadata = {},
 ): Promise<void> {
   const messageType = metadata.messageType ?? "bot_log";
+  captureTracePayload(options.context, "discord_channel", messageType, {
+    channel_id: channelId,
+    discord_guild_id: metadata.discordGuildId,
+    message,
+  });
 
   if (!channelId) {
     recordAdminGuildMessage(options.context.adminStore, options.context.logger, {

@@ -23,6 +23,7 @@ import { operationalConfiguration } from "./migrations/operationalConfiguration.
 import { runRoles } from "./migrations/runRoles.js";
 import { scheduleTemplateRevisions } from "./migrations/scheduleTemplateRevisions.js";
 import { templateTestSends } from "./migrations/templateTestSends.js";
+import { tracePayloads } from "./migrations/tracePayloads.js";
 
 const migrations = [
   guildSettings,
@@ -47,6 +48,7 @@ const migrations = [
   operationalTraces,
   operationalConfiguration,
   scheduleTemplateRevisions,
+  tracePayloads,
 ];
 
 export function migrateBotDatabase(database: DatabaseSync): void {

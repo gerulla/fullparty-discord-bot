@@ -23,6 +23,7 @@ import { createWebhookServer, stopWebhookServer } from "../src/http/server.js";
 import type { WebhookServerOptions } from "../src/http/types.js";
 import { createRuntimeLogBuffer } from "../src/lib/runtimeLogBuffer.js";
 import { LatestPayloadStore } from "../src/payloads/latestPayloadStore.js";
+import { TracePayloadStore } from "../src/admin/tracePayloadStore.js";
 import { TemplatePresentation } from "../src/messageTemplates/presentation.js";
 import { MessageTemplateStore } from "../src/messageTemplates/store.js";
 
@@ -60,6 +61,37 @@ describe("Fullparty webhook server", () => {
       },
       status: 200,
     });
+  });
+
+  it("archives the authenticated webhook before validation and does not store unverified bodies", async () => {
+    const db = openSqliteDatabase(":memory:");
+    const archive = new TracePayloadStore(db);
+    const context = { ...createContext(), tracePayloads: archive };
+    const baseUrl = await listen(createTestServer({ context, separateAdmin: true }));
+    try {
+      const event = {
+        event: "discord.guild.run_reminder",
+        data: { test_marker: "present before validation", password: "test-password" },
+      };
+      expect((await postAction(baseUrl, event)).status).toBe(400);
+      expect(
+        (
+          await fetch(`${baseUrl}/events`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ event: "untrusted marker" }),
+          })
+        ).status,
+      ).toBe(401);
+      const saved = db
+        .prepare("SELECT source, payload_json FROM trace_payloads ORDER BY id")
+        .all();
+      expect(saved.map((row) => row.source)).toEqual(["webhook", "webhook_result"]);
+      expect(saved[0]?.payload_json).toContain("present before validation");
+      expect(JSON.stringify(saved)).not.toMatch(/test-password|untrusted marker/u);
+    } finally {
+      db.close();
+    }
   });
 
   it("reports split-service readiness against the loaded release without changing the health route", async () => {

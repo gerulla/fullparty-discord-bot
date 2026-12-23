@@ -1,4 +1,5 @@
 import { sendBotLogMessage } from "./messages.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { syncRunReminderNicknames } from "./nicknameSync.js";
 import { buildGuildRunAutomationStartedMessage } from "./presentation/common.js";
 import type {
@@ -29,14 +30,28 @@ import type {
 export class GuildAutomationService {
   public constructor(private readonly dependencies: GuildAutomationProcessorOptions) {}
 
-  public syncParticipant(
+  public async syncParticipant(
     data: GuildRunParticipantSyncData,
   ): Promise<RunParticipantSyncResult> {
-    return syncRunParticipant(this.dependencies, data);
+    captureTracePayload(
+      this.dependencies.context,
+      "automation_input",
+      "run_participant_sync",
+      data,
+    );
+    const result = await syncRunParticipant(this.dependencies, data);
+    captureTracePayload(
+      this.dependencies.context,
+      "automation_result",
+      "run_participant_sync",
+      result,
+    );
+    return result;
   }
 
   public async remind(data: GuildRunReminderData): Promise<RunReminderResult> {
     const options = this.dependencies;
+    captureTracePayload(options.context, "automation_input", "run_reminder", data);
     const settings = await options.context.guildSettings.get(data.discord_guild_id);
     const result = {
       ...(await assignUpcomingRaiderRole(options, data, settings)),
@@ -44,6 +59,7 @@ export class GuildAutomationService {
     };
 
     recordRunReminderAutomationTelemetry(options, data, result);
+    captureTracePayload(options.context, "automation_result", "run_reminder", result);
 
     return result;
   }
@@ -73,6 +89,7 @@ export class GuildAutomationService {
     processorOptions: RoleAssignmentProcessorOptions = {},
   ): Promise<RoleAssignmentResult> {
     const options = this.dependencies;
+    captureTracePayload(options.context, "automation_input", "run_role_assignment", data);
     const settings = await options.context.guildSettings.get(data.discord_guild_id);
     const result = await assignUpcomingRaiderRole(
       options,
@@ -82,16 +99,24 @@ export class GuildAutomationService {
     );
 
     recordRoleAssignmentAutomationTelemetry(options, data, result);
+    captureTracePayload(
+      options.context,
+      "automation_result",
+      "run_role_assignment",
+      result,
+    );
 
     return result;
   }
 
   public async complete(data: GuildRunCompletedData): Promise<RoleCleanupResult> {
     const options = this.dependencies;
+    captureTracePayload(options.context, "automation_input", "run_role_cleanup", data);
     const settings = await options.context.guildSettings.get(data.discord_guild_id);
     const result = await deleteRunRole(options, data, settings);
 
     recordCleanupAutomationTelemetry(options, data, result);
+    captureTracePayload(options.context, "automation_result", "run_role_cleanup", result);
 
     return result;
   }

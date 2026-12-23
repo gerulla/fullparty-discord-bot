@@ -2,12 +2,14 @@ import { SqliteAdminStore, createAdminApiToken } from "@fullparty/admin";
 import { AnnouncementService } from "../admin/announcements/service.js";
 import { SqliteAnnouncementStore } from "../admin/announcements/store.js";
 import { createBotBridgeServer } from "../admin/botBridgeServer.js";
+import { captureTracePayload } from "../admin/captureTracePayload.js";
 import { DiscordPairing } from "../admin/discordPairing.js";
 import { GuildInventoryService } from "../admin/guildInventory.js";
 import { GuildProfileStore } from "../admin/guildProfileStore.js";
 import { captureGuildRuntime } from "../admin/integration.js";
 import { GuildMemberDirectoryService } from "../admin/memberDirectory.js";
 import { OperationalConfigurationStore } from "../admin/operationalConfigurationStore.js";
+import { TracePayloadStore } from "../admin/tracePayloadStore.js";
 import {
   operationalHost,
   OperationalRuntimeControl,
@@ -79,6 +81,22 @@ export async function startApplication(
       adminDatabase.close();
     });
     const adminStore = new SqliteAdminStore(adminDatabase);
+    const tracePayloads = bridgeSecret ? new TracePayloadStore(adminDatabase) : undefined;
+    if (tracePayloads) {
+      const prune = () => {
+        try {
+          tracePayloads.prune();
+        } catch {
+          logger.warn("Unable to prune the trace payload archive.");
+        }
+      };
+      prune();
+      const timer = setInterval(prune, 60 * 60_000);
+      timer.unref();
+      resources.add("trace payload retention", () => {
+        clearInterval(timer);
+      });
+    }
     const hostPolicy = operationalHost(config);
     const operational = bridgeSecret
       ? new OperationalRuntimeControl(
@@ -138,6 +156,13 @@ export async function startApplication(
       fullparty: new FullpartyApiClient({
         baseUrl: config.FULLPARTY_API_BASE_URL,
         ...(config.FULLPARTY_API_TOKEN ? { apiToken: config.FULLPARTY_API_TOKEN } : {}),
+        ...(tracePayloads
+          ? {
+              capture: (source, label, value) => {
+                captureTracePayload({ tracePayloads, logger }, source, label, value);
+              },
+            }
+          : {}),
       }),
       fullpartyWebBaseUrl: config.FULLPARTY_WEB_BASE_URL,
       logger,
@@ -145,6 +170,7 @@ export async function startApplication(
       payloadCommandAllowedUserId: config.PAYLOAD_COMMAND_ALLOWED_USER_ID,
       payloads: new LatestPayloadStore(),
       runtimeLogs,
+      tracePayloads,
     };
     const client = createBotClient(context);
     resources.add("Discord client", () => client.destroy());

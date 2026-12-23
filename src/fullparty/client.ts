@@ -9,6 +9,11 @@ export type FullpartyApiClientOptions = {
   baseUrl: string;
   fetcher?: typeof fetch;
   timeoutMs?: number;
+  capture?: (
+    source: "fullparty_request" | "fullparty_response",
+    label: string,
+    value: unknown,
+  ) => void;
 };
 
 const healthResponseSchema = z.looseObject({
@@ -58,12 +63,14 @@ export class FullpartyApiClient {
   private readonly baseUrl: URL;
   private readonly fetcher: typeof fetch;
   private readonly timeoutMs: number;
+  private readonly capture: FullpartyApiClientOptions["capture"];
 
   public constructor(options: FullpartyApiClientOptions) {
     this.apiToken = options.apiToken;
     this.baseUrl = new URL(ensureTrailingSlash(options.baseUrl));
     this.fetcher = options.fetcher ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.capture = options.capture;
   }
 
   public async health(
@@ -219,17 +226,51 @@ export class FullpartyApiClient {
 
   private async request(path: string, init: RequestInit = {}): Promise<unknown> {
     const url = new URL(stripLeadingSlash(path), this.baseUrl);
-    return this.requestUrl(url, init, async (response) => {
-      if (response.status === 204) return undefined;
-      const contentType = response.headers.get("content-type") ?? "";
-      if (!contentType.includes("application/json")) {
-        throw new FullpartyTransportError(
-          `Expected JSON from Fullparty API, received ${contentType}`,
-          "invalid_response",
-        );
-      }
-      return await response.json();
-    });
+    const label = `${init.method ?? "GET"} ${url.pathname}`;
+    const request = {
+      method: init.method ?? "GET",
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      ...(typeof init.body === "string"
+        ? { body: JSON.parse(init.body) as unknown }
+        : {}),
+    };
+    this.capture?.("fullparty_request", label, request);
+    let status: number | undefined;
+    try {
+      const body = await this.requestUrl(url, init, async (response) => {
+        status = response.status;
+        if (response.status === 204) return undefined;
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          throw new FullpartyTransportError(
+            `Expected JSON from Fullparty API, received ${contentType}`,
+            "invalid_response",
+          );
+        }
+        return await response.json();
+      });
+      this.capture?.("fullparty_response", label, { status, body });
+      return body;
+    } catch (error) {
+      this.capture?.(
+        "fullparty_response",
+        label,
+        error instanceof FullpartyApiError
+          ? {
+              status: error.status,
+              ...(typeof error.body === "object"
+                ? { body: error.body }
+                : { body_omitted: true }),
+            }
+          : {
+              status,
+              error_code:
+                error instanceof FullpartyTransportError ? error.code : "request_failed",
+            },
+      );
+      throw error;
+    }
   }
 
   private async requestUrl<T>(
